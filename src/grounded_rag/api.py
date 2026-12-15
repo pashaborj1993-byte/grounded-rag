@@ -7,16 +7,23 @@ CPU-bound work (parsing, embedding) lives in plain ``def`` endpoints, which Fast
 in its threadpool, so it never blocks the event loop.
 """
 
+import json
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from grounded_rag import __version__
 from grounded_rag.config import Settings, get_settings
 from grounded_rag.embeddings import build_embedder
+from grounded_rag.generation.answer import Answerer, AnswerResult
+from grounded_rag.generation.citations import CitationVerifier
+from grounded_rag.generation.llm import LLMError, build_llm
+from grounded_rag.generation.prompt import source_label
 from grounded_rag.ingest.chunker import ChunkerConfig, chunk_document
 from grounded_rag.ingest.loaders import SUPPORTED_SUFFIXES, UnsupportedFileType, load_bytes
 from grounded_rag.ingest.pipeline import Ingestor
@@ -49,6 +56,78 @@ class SearchResponse(BaseModel):
     timings_ms: dict[str, float]
 
 
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    sources: list[str] | None = Field(None, description="Only search these document sources")
+
+
+class CitationOut(BaseModel):
+    n: int
+    source: str
+    label: str
+    heading_path: list[str]
+    page: int | None
+    chunk_id: str
+    quote: str
+
+
+class ClaimOut(BaseModel):
+    text: str
+    citations: list[int]
+    supported: bool
+    score: float
+    reason: str
+
+
+class AskResponse(BaseModel):
+    answer: str
+    abstained: bool
+    abstain_reason: str | None
+    grounded: bool
+    citations: list[CitationOut]
+    claims: list[ClaimOut]
+    raw_answer: str | None = Field(
+        None, description="Model output before unsupported sentences were removed"
+    )
+    model: str
+    timings_ms: dict[str, float]
+
+
+def to_response(r: AnswerResult) -> AskResponse:
+    v = r.verification
+    return AskResponse(
+        answer=r.answer,
+        abstained=r.abstained,
+        abstain_reason=r.abstain_reason,
+        grounded=v.grounded and not r.abstained,
+        citations=[
+            CitationOut(
+                n=c.n,
+                source=c.chunk.source,
+                label=source_label(c.chunk),
+                heading_path=c.chunk.heading_path,
+                page=c.chunk.page,
+                chunk_id=c.chunk.chunk_id,
+                quote=c.quote,
+            )
+            for c in v.citations
+        ],
+        claims=[
+            ClaimOut(
+                text=c.text,
+                citations=c.citations,
+                supported=c.supported,
+                score=round(c.score, 3),
+                reason=c.reason,
+            )
+            for c in v.claims
+        ],
+        raw_answer=r.raw_answer,
+        model=r.model,
+        timings_ms=r.timings_ms,
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -76,7 +155,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rerank_candidates=settings.rerank_candidates,
             rrf_k=settings.rrf_k,
         )
+        http = httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.llm_timeout_s, connect=5.0),
+            limits=httpx.Limits(max_connections=200, max_keepalive_connections=50),
+        )
+        llm = build_llm(settings, http)
+        app.state.answerer = Answerer(
+            app.state.retriever,
+            llm,
+            CitationVerifier(
+                settings.support_threshold, llm if settings.verifier == "llm" else None
+            ),
+            context_chunks=settings.context_chunks,
+            min_relevance=settings.min_relevance,
+            drop_unsupported=settings.drop_unsupported,
+            max_tokens=settings.llm_max_tokens,
+        )
         yield
+        await http.aclose()
         store.client.close()
 
     app = FastAPI(title="grounded-rag", version=__version__, lifespan=lifespan)
@@ -162,6 +258,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for h in res.hits
             ],
             timings_ms=res.timings_ms,
+        )
+
+    @app.post("/ask", response_model=AskResponse)
+    async def ask(req: AskRequest, st: State):
+        """Answer a question from the indexed documents, with verified citations."""
+        try:
+            return to_response(await st.answerer.answer(req.question, req.sources))
+        except LLMError as e:
+            raise HTTPException(502, str(e)) from e
+
+    @app.post("/ask/stream")
+    async def ask_stream(req: AskRequest, st: State):
+        """Server-sent events: `sources`, then `token`s (unverified), then `final`
+        (the verified answer, same shape as /ask)."""
+
+        async def events():
+            try:
+                async for kind, data in st.answerer.stream(req.question, req.sources):
+                    if kind == "sources":
+                        payload = [
+                            {"n": i, "label": source_label(c)} for i, c in enumerate(data, start=1)
+                        ]
+                    elif kind == "token":
+                        payload = data
+                    else:
+                        payload = to_response(data).model_dump()
+                    yield f"event: {kind}\ndata: {json.dumps(payload)}\n\n"
+            except LLMError as e:
+                yield f"event: error\ndata: {json.dumps(str(e))}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     return app

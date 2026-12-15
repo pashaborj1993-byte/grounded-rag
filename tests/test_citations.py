@@ -1,0 +1,125 @@
+import asyncio
+
+import pytest
+
+from grounded_rag.generation.citations import (
+    CitationVerifier,
+    heuristic_support,
+    parse_claims,
+    render_verified,
+)
+from grounded_rag.generation.llm import Message
+from grounded_rag.generation.prompt import ABSTAIN
+from grounded_rag.models import Chunk
+
+
+def _chunk(text: str, n: int = 0) -> Chunk:
+    return Chunk(
+        chunk_id=f"c{n}",
+        doc_id="d",
+        source="hr.md",
+        title="Handbook",
+        heading_path=["Time off"],
+        text=text,
+        position=n,
+        token_count=len(text.split()),
+    )
+
+
+SOURCES = [
+    _chunk("Full-time employees receive 28 days of paid time off per calendar year.", 0),
+    _chunk("Up to 5 unused days can be carried over. Carried-over days expire on 31 March.", 1),
+    _chunk("The annual learning budget is 1,500 EUR for courses, books and conferences.", 2),
+]
+
+
+def verify(answer: str, **kw):
+    return asyncio.run(CitationVerifier(**kw).verify(answer, SOURCES))
+
+
+def test_parse_claims_and_markers():
+    claims = parse_claims("You get 28 days [1]. Up to 5 carry over [2][1]. Budget is set [2, 3].")
+    assert [c.citations for c in claims] == [[1], [2, 1], [2, 3]]
+    assert claims[0].text == "You get 28 days."
+
+
+def test_dangling_marker_attaches_to_previous_sentence():
+    claims = parse_claims("Employees get 28 days. [1]")
+    assert len(claims) == 1 and claims[0].citations == [1]
+
+
+def test_supported_answer():
+    v = verify("Full-time employees receive 28 days of paid time off per year [1].")
+    assert v.grounded
+    assert v.citations[0].n == 1 and "28 days" in v.citations[0].quote
+
+
+def test_wrong_number_is_caught():
+    v = verify("Full-time employees receive 30 days of paid time off per year [1].")
+    assert not v.grounded
+    assert "30" in v.claims[0].reason
+
+
+def test_number_formatting_is_normalised():
+    ok, _, _ = heuristic_support("The learning budget is 1500 EUR.", [SOURCES[2].text], 0.5)
+    assert ok
+
+
+def test_wrong_source_is_caught():
+    v = verify("Full-time employees receive 28 days of paid time off [3].")
+    assert not v.claims[0].supported
+
+
+def test_uncited_and_out_of_range_citations():
+    v = verify("Employees get 28 days of paid time off. Carry-over ends 31 March [7].")
+    assert [c.reason for c in v.claims] == ["no citation", "cites unknown source [7]"]
+    assert render_verified(v) == ABSTAIN
+
+
+def test_unsupported_sentences_are_dropped():
+    v = verify(
+        "Employees receive 28 days of paid time off [1]. "
+        "Unused days can be paid out in cash at 150 EUR per day [2]."
+    )
+    assert [c.supported for c in v.claims] == [True, False]
+    assert render_verified(v) == "Employees receive 28 days of paid time off [1]."
+
+
+def test_abstention_has_no_claims():
+    assert verify(ABSTAIN).claims == []
+
+
+class _Judge:
+    name = "judge"
+
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    async def complete(self, messages: list[Message], max_tokens: int = 700) -> str:
+        return self.reply
+
+
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        ('[{"id": 0, "supported": false, "reason": "contradicts"}]', False),
+        ('Sure! [{"id": 0, "supported": true}]', True),
+        ("not json", True),  # falls back to the heuristic, which supports this claim
+    ],
+)
+def test_llm_judge(reply, expected):
+    v = asyncio.run(
+        CitationVerifier(llm=_Judge(reply)).verify(
+            "Full-time employees receive 28 days of paid time off [1].", SOURCES
+        )
+    )
+    assert v.claims[0].supported is expected
+
+
+def test_wrapped_lines_and_lists():
+    claims = parse_claims(
+        "Hotels cost 180 EUR in most cities and\n250 EUR in Zurich [1].\n\n"
+        "- Item one [2].\n- Item two [3]."
+    )
+    assert [c.citations for c in claims] == [[1], [2], [3]]
+    assert claims[0].text.startswith("Hotels cost 180 EUR in most cities and 250")

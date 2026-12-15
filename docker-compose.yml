@@ -1,3 +1,16 @@
+# make up          -> Qdrant + API, answers with the no-model "extractive" fallback
+# make up-ollama   -> also runs Ollama locally and pulls a small model
+# Set RAG_LLM_PROVIDER=openai|anthropic plus the API key in .env to use a hosted model.
+
+x-api-env: &api-env
+  RAG_QDRANT_URL: http://qdrant:6333
+  RAG_LLM_PROVIDER: ${RAG_LLM_PROVIDER:-extractive}
+  RAG_LLM_MODEL: ${RAG_LLM_MODEL:-}
+  RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://ollama:11434}
+  RAG_OPENAI_API_KEY: ${RAG_OPENAI_API_KEY:-}
+  RAG_OPENAI_BASE_URL: ${RAG_OPENAI_BASE_URL:-https://api.openai.com/v1}
+  RAG_ANTHROPIC_API_KEY: ${RAG_ANTHROPIC_API_KEY:-}
+
 services:
   qdrant:
     image: qdrant/qdrant:v1.20.4
@@ -10,8 +23,7 @@ services:
 
   api:
     build: .
-    environment:
-      RAG_QDRANT_URL: http://qdrant:6333
+    environment: *api-env
     ports: ["8000:8000"]
     depends_on:
       qdrant: { condition: service_healthy }
@@ -20,12 +32,26 @@ services:
   ingest:
     build: .
     profiles: ["tools"]
-    environment:
-      RAG_QDRANT_URL: http://qdrant:6333
+    environment: *api-env
     volumes: ["./sample_docs:/data:ro"]
     command: ["grounded-rag-ingest", "/data"]
     depends_on:
       qdrant: { condition: service_healthy }
 
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports: ["11434:11434"]
+    volumes: ["ollama_models:/root/.ollama"]
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "sleep 3 && ollama pull ${RAG_LLM_MODEL:-llama3.2}"]
+    depends_on: [ollama]
+
 volumes:
   qdrant_data:
+  ollama_models:

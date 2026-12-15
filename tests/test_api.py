@@ -69,3 +69,45 @@ def test_preview_does_not_store(client):
     chunks = client.post("/chunks/preview", files={"file": (p.name, p.read_bytes())}).json()
     assert len(chunks) > 3
     assert client.get("/documents").json() == []
+
+
+def _ingest_all(client):
+    paths = sorted(SAMPLE_DOCS.rglob("*.*"))
+    assert _upload(client, *paths).status_code == 201
+
+
+def test_ask_returns_verified_citations(client):
+    _ingest_all(client)
+    r = client.post("/ask", json={"question": "What is the nightly hotel limit in Zurich?"})
+    body = r.json()
+    assert r.status_code == 200, body
+    assert not body["abstained"] and body["grounded"]
+    assert "250 EUR" in body["answer"]
+    assert body["citations"][0]["source"] == "expense-policy.md"
+    assert "250 EUR" in body["citations"][0]["quote"]
+    assert {"retrieval", "generation", "verify", "total"} <= set(body["timings_ms"])
+
+
+def test_ask_abstains_on_empty_index(client):
+    body = client.post("/ask", json={"question": "Anything?"}).json()
+    assert body["abstained"] and body["abstain_reason"] == "no matching passages"
+
+
+def test_ask_abstains_when_documents_do_not_cover_it(client):
+    _ingest_all(client)
+    body = client.post("/ask", json={"question": "Who won the 1998 football world cup?"}).json()
+    assert body["abstained"] and not body["grounded"]
+
+
+def test_ask_stream_events(client):
+    _ingest_all(client)
+    with client.stream(
+        "POST", "/ask/stream", json={"question": "How long is primary parental leave?"}
+    ) as r:
+        text = "".join(r.iter_text())
+    events = [block.split("\n")[0].removeprefix("event: ") for block in text.strip().split("\n\n")]
+    assert events[0] == "sources" and events[-1] == "final" and "token" in events
+    final = text.strip().split("\n\n")[-1].split("data: ", 1)[1]
+    import json
+
+    assert "20 weeks" in json.loads(final)["answer"]

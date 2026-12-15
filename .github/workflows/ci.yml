@@ -38,5 +38,9 @@ jobs:
             -d '{"query":"How many days of paid time off do employees get?","top_k":1}' \
             | tee /tmp/hit.json
           grep -q "employee-handbook.md" /tmp/hit.json
+          curl -fsS -X POST localhost:8000/ask -H 'content-type: application/json' \
+            -d '{"question":"What is the nightly hotel limit in Zurich?"}' \
+            | tee /tmp/ask.json
+          grep -q '"grounded":true' /tmp/ask.json
       - if: always()
         run: docker compose logs && docker compose down -v

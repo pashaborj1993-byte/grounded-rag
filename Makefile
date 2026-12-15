@@ -1,10 +1,13 @@
-.PHONY: up down ingest test lint fmt
+.PHONY: up up-ollama down ingest test lint fmt
 
-up:          ## Start Qdrant + API
+up:          ## Start Qdrant + API (no LLM needed: extractive answers)
 	docker compose up -d --build
 
+up-ollama:   ## Start Qdrant + API + Ollama, pull llama3.2, answer with it
+	RAG_LLM_PROVIDER=ollama docker compose --profile ollama up -d --build
+
 down:
-	docker compose down
+	docker compose --profile ollama down
 
 ingest:      ## Load ./sample_docs into Qdrant
 	docker compose run --rm ingest

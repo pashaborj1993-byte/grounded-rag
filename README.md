@@ -3,17 +3,23 @@
 Ask questions about a company's internal documents and get answers that cite the exact
 passage they came from, with every citation checked before the answer is returned.
 
-> **Status:** milestone 2 of 6 (hybrid search). Answers and citation checks land in the
-> next milestones.
+> **Status:** milestone 3 of 6 (answers with verified citations). Evaluation, load
+> tests and the architecture diagram land in the next milestones.
 
 ## Quick start
 
 ```bash
 make up        # Qdrant + API on http://localhost:8000 (docs at /docs)
 make ingest    # load ./sample_docs (a fictional company's handbook, policies, runbooks)
-curl -s localhost:8000/search -H 'content-type: application/json' \
-  -d '{"query": "How many days of paid time off do I get?", "top_k": 3}'
+curl -s localhost:8000/ask -H 'content-type: application/json' \
+  -d '{"question": "What is the nightly hotel limit in Zurich?"}'
 ```
+
+`make up` needs no model or API key: answers come from an extractive fallback that
+quotes the best sentences. For generated answers, use `make up-ollama` (local, free), or
+set `RAG_LLM_PROVIDER=openai` or `anthropic` and the key in `.env` (see `.env.example`).
+The `openai` provider also works with any OpenAI-compatible gateway via
+`RAG_OPENAI_BASE_URL`.
 
 ## API
 
@@ -23,6 +29,8 @@ curl -s localhost:8000/search -H 'content-type: application/json' \
 | `GET` | `/documents` | List indexed documents with chunk counts. |
 | `DELETE` | `/documents/{doc_id}` | Remove a document and its chunks. |
 | `POST` | `/chunks/preview` | Show how a file would be chunked, without storing it. |
+| `POST` | `/ask` | Answer a question with verified citations (see below). |
+| `POST` | `/ask/stream` | Same, as server-sent events: `sources`, `token`s, then the verified `final` answer. |
 | `POST` | `/search` | Hybrid retrieval. Options: `mode` (`hybrid`, `dense`, `sparse`), `rerank`, `sources` filter. Returns per-stage ranks and timings. |
 | `GET` | `/healthz`, `/readyz` | Liveness, and readiness (vector store reachable). |
 
@@ -68,6 +76,39 @@ Every hit reports its `dense_rank`, `sparse_rank`, `rrf_score` and `rerank_score
 the response includes a `Server-Timing` header, so you can see why a passage ranked where
 it did and where the time went.
 
+## Answers and citation checks
+
+1. Retrieve the 6 best passages. If the best reranked passage is barely relevant,
+   **answer "I don't know" without calling the model** (cheaper, and no chance to
+   hallucinate).
+2. The model gets numbered sources and must cite one after every factual sentence, or
+   reply exactly "I don't know based on the provided documents."
+3. Each sentence is checked against the sources it cites:
+   - it must cite something, and only sources that exist;
+   - **every number in the sentence must appear in the cited passage** (`1,500` and
+     `1500` count as the same), which catches the most harmful hallucinations;
+   - most of its content words must appear in the cited passage.
+   Set `RAG_VERIFIER=llm` to have the model judge each claim instead; if the judge's
+   reply can't be parsed, it falls back to the rule-based check, never to "supported".
+4. Unsupported sentences are removed from the answer (the original is returned as
+   `raw_answer`). If nothing survives, the answer becomes "I don't know".
+
+Example response (trimmed):
+
+```json
+{
+  "answer": "The nightly hotel limit is 250 EUR in London, Paris, Zurich and New York [1].",
+  "grounded": true,
+  "citations": [{
+    "n": 1,
+    "label": "Expense and Travel Policy > Travel > Hotels (finance/expense-policy.md)",
+    "quote": "The nightly hotel limit is 180 EUR in most cities and 250 EUR in London, Paris, Zurich and New York."
+  }],
+  "claims": [{"text": "...", "citations": [1], "supported": true, "reason": "terms and numbers found in source"}],
+  "timings_ms": {"retrieval": 41.2, "generation": 812.5, "verify": 0.4, "total": 855.0}
+}
+```
+
 ## Design choices
 
 - **Qdrant** over ChromaDB: it runs as its own scalable server, supports dense and sparse
@@ -93,7 +134,7 @@ test with the real models against a real Qdrant.
 
 - [x] 1. Ingestion (Markdown, HTML, PDF), structure-aware chunking, Qdrant indexing
 - [x] 2. Hybrid retrieval: dense vectors + BM25, Reciprocal Rank Fusion, cross-encoder reranking
-- [ ] 3. Grounded answers with verified citations (Ollama, OpenAI, Anthropic), streaming
+- [x] 3. Grounded answers with verified citations (Ollama, OpenAI, Anthropic), streaming
 - [ ] 4. Evaluation set: retrieval recall/MRR, answer faithfulness, citation accuracy in CI
 - [ ] 5. Load tests (Locust) with measured latency and throughput
 - [ ] 6. Architecture diagram and final docs

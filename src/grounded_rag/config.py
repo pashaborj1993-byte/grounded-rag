@@ -27,6 +27,26 @@ class Settings(BaseSettings):
     rrf_k: int = 60
     bm25_avg_doc_len: float = 200.0
 
+    # Generation
+    # "extractive" needs no model at all, so the stack works with zero setup.
+    llm_provider: Literal["ollama", "openai", "anthropic", "extractive"] = "extractive"
+    llm_model: str | None = None  # provider default if unset
+    llm_timeout_s: float = 60.0
+    llm_max_tokens: int = 700
+    ollama_url: str = "http://localhost:11434"
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_api_key: str | None = None
+    anthropic_base_url: str = "https://api.anthropic.com"
+    anthropic_api_key: str | None = None
+    context_chunks: int = 6
+    # Abstain without calling the LLM when the best reranked passage scores below this.
+    min_relevance: float = 0.05
+
+    # Citation verification
+    verifier: Literal["heuristic", "llm"] = "heuristic"
+    support_threshold: float = 0.5
+    drop_unsupported: bool = True
+
     # Chunking
     chunk_max_tokens: int = 350
     chunk_overlap_tokens: int = 50
