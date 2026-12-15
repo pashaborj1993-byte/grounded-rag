@@ -5,6 +5,7 @@
 x-api-env: &api-env
   RAG_QDRANT_URL: http://qdrant:6333
   RAG_LLM_PROVIDER: ${RAG_LLM_PROVIDER:-extractive}
+  RAG_RERANKER: ${RAG_RERANKER:-cross-encoder}
   RAG_LLM_MODEL: ${RAG_LLM_MODEL:-}
   RAG_OLLAMA_URL: ${RAG_OLLAMA_URL:-http://ollama:11434}
   RAG_OPENAI_API_KEY: ${RAG_OPENAI_API_KEY:-}

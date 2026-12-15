@@ -85,15 +85,21 @@ jobs:
         run: |
           docker compose up -d --build --wait
           docker compose run --rm ingest
-      - name: Load test at 10, 50 and 100 concurrent users
+      - name: Load test at 10, 50 and 100 concurrent users (adaptive reranking)
         run: |
-          nproc
           loadtest/run.sh http://localhost:8000 60 10 50 100
-          cat loadtest/results/summary.md >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Load test: adaptive reranking (default)"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Load test without reranking (throughput profile)
+        run: |
+          mv loadtest/results loadtest/results-rerank
+          RAG_RERANKER=none docker compose up -d --wait api
+          loadtest/run.sh http://localhost:8000 60 10 50 100
+          { echo "### Load test: no reranking"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          mv loadtest/results loadtest/results-norerank
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: loadtest-results
-          path: loadtest/results/
+          path: loadtest/results-*/
       - if: always()
         run: docker compose down -v
