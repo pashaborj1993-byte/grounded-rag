@@ -8,6 +8,7 @@ works with any OpenAI-compatible endpoint, including a self-hosted LLM gateway.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -175,25 +176,35 @@ class ExtractiveLLM:
     _SOURCE = re.compile(r"^\[(\d+)\][^\n]*\n(.*?)(?=^\[\d+\]|\Z)", re.S | re.M)
     _WORD = re.compile(r"[a-z0-9]+")
 
-    def __init__(self, max_sentences: int = 2) -> None:
+    def __init__(self, max_sentences: int = 2, min_score: float = 0.25) -> None:
         self.max_sentences = max_sentences
+        self.min_score = min_score
 
     def _answer(self, messages: list[Message]) -> str:
         from grounded_rag.retrieval.bm25 import tokenize
 
         prompt = messages[-1].content
         question = prompt.rsplit("Question:", 1)[-1].strip()
-        q = set(tokenize(question))
-        scored = []
+        sentences: list[tuple[int, str, set[str]]] = []
         for n, body in self._SOURCE.findall(prompt.split("Question:")[0]):
             for sent in re.split(r"(?<=[.!?])\s+|\n\s*\n", body.strip()):
-                sent = re.sub(r"\s+", " ", sent)
-                sent = sent.strip()
-                overlap = len(q & set(tokenize(sent)))
-                if sent and overlap:
-                    scored.append((overlap / (len(q) or 1), int(n), sent))
-        scored.sort(key=lambda x: -x[0])
-        if not scored or scored[0][0] < 0.3:
+                sent = re.sub(r"\s+", " ", sent).strip()
+                if sent:
+                    sentences.append((int(n), sent, set(tokenize(sent))))
+        q = set(tokenize(question))
+        if not sentences or not q:
+            return "I don't know based on the provided documents."
+        # IDF over the retrieved sentences: words that appear everywhere (like the company
+        # name) say little, words the question needs but no source has weigh the most.
+        total = len(sentences)
+        df = {t: sum(t in toks for _, _, toks in sentences) for t in q}
+        weight = {t: math.log(1 + total / (df[t] or 0.5)) for t in q}
+        norm = sum(weight.values())
+        scored = sorted(
+            ((sum(weight[t] for t in q & toks) / norm, n, s) for n, s, toks in sentences),
+            key=lambda x: -x[0],
+        )
+        if scored[0][0] < self.min_score:
             return "I don't know based on the provided documents."
         picked = [s for s in scored[: self.max_sentences] if s[0] >= scored[0][0] * 0.6]
         return " ".join(f"{s.rstrip('.')} [{n}]." for _, n, s in picked)
