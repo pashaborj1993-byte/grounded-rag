@@ -41,7 +41,10 @@ class ChunkStore:
         elif settings.qdrant_path:
             client = QdrantClient(path=settings.qdrant_path)
         else:
-            client = QdrantClient(url=settings.qdrant_url, timeout=10)
+            # gRPC: binary protobuf instead of JSON, noticeably cheaper per query under load.
+            client = QdrantClient(
+                url=settings.qdrant_url, timeout=10, prefer_grpc=settings.qdrant_grpc
+            )
         store = cls(client, settings.collection, dim)
         store.ensure_collection()
         return store
@@ -138,8 +141,10 @@ class ChunkStore:
         sparse: SparseVec | None,
         limit: int,
         sources: list[str] | None = None,
-    ) -> tuple[list[tuple[Chunk, float]], list[tuple[Chunk, float]]]:
-        """Run the dense and BM25 searches in one round trip to Qdrant."""
+    ) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+        """Run the dense and BM25 searches in one round trip. Returns point ids only:
+        payloads (the chunk text) are fetched afterwards for the few hits that need them,
+        instead of shipping 2 x ``limit`` full chunks over the wire on every query."""
         flt = None
         if sources:
             flt = models.Filter(
@@ -149,7 +154,7 @@ class ChunkStore:
         if dense is not None:
             requests.append(
                 models.QueryRequest(
-                    query=dense, using=DENSE, limit=limit, filter=flt, with_payload=True
+                    query=dense, using=DENSE, limit=limit, filter=flt, with_payload=False
                 )
             )
             kinds.append("dense")
@@ -160,17 +165,25 @@ class ChunkStore:
                     using=SPARSE,
                     limit=limit,
                     filter=flt,
-                    with_payload=True,
+                    with_payload=False,
                 )
             )
             kinds.append("sparse")
-        out: dict[str, list[tuple[Chunk, float]]] = {"dense": [], "sparse": []}
+        out: dict[str, list[tuple[str, float]]] = {"dense": [], "sparse": []}
         if requests:
             for kind, res in zip(
                 kinds, self.client.query_batch_points(self.collection, requests), strict=True
             ):
-                out[kind] = [(Chunk(**p.payload), p.score) for p in res.points]
+                out[kind] = [(str(p.id), p.score) for p in res.points]
         return out["dense"], out["sparse"]
+
+    def fetch(self, point_ids: list[str]) -> dict[str, Chunk]:
+        if not point_ids:
+            return {}
+        points = self.client.retrieve(
+            self.collection, ids=point_ids, with_payload=True, with_vectors=False
+        )
+        return {str(p.id): Chunk(**p.payload) for p in points}
 
     def list_documents(self) -> list[dict]:
         """Distinct documents with chunk counts (scrolls payload only; fine for admin use)."""

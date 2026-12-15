@@ -92,25 +92,29 @@ class HybridRetriever:
         )
         t["search"] = (time.perf_counter() - t1) * 1000
 
-        chunks: dict[str, Chunk] = {}
-        for c, _ in [*dense_hits, *sparse_hits]:
-            chunks[c.chunk_id] = c
-        dense_ids = [c.chunk_id for c, _ in dense_hits]
-        sparse_ids = [c.chunk_id for c, _ in sparse_hits]
+        dense_ids = [pid for pid, _ in dense_hits]
+        sparse_ids = [pid for pid, _ in sparse_hits]
         fused = rrf_fuse({"dense": dense_ids, "sparse": sparse_ids}, self.rrf_k)
-        dense_rank = {cid: i for i, cid in enumerate(dense_ids, start=1)}
-        sparse_rank = {cid: i for i, cid in enumerate(sparse_ids, start=1)}
+        dense_rank = {pid: i for i, pid in enumerate(dense_ids, start=1)}
+        sparse_rank = {pid: i for i, pid in enumerate(sparse_ids, start=1)}
+        ordered = sorted(fused, key=lambda pid: fused[pid], reverse=True)
 
-        ordered = sorted(fused, key=lambda cid: fused[cid], reverse=True)
+        # Only the passages we may return or rerank need their text.
+        will_rerank = rerank and self.reranker is not None
+        keep = ordered[: max(top_k, self.rerank_candidates if will_rerank else 0)]
+        t2 = time.perf_counter()
+        chunks = self.store.fetch(keep)
+        t["fetch"] = (time.perf_counter() - t2) * 1000
         hits = [
             Hit(
-                chunk=chunks[cid],
-                score=fused[cid],
-                rrf_score=fused[cid],
-                dense_rank=dense_rank.get(cid),
-                sparse_rank=sparse_rank.get(cid),
+                chunk=chunks[pid],
+                score=fused[pid],
+                rrf_score=fused[pid],
+                dense_rank=dense_rank.get(pid),
+                sparse_rank=sparse_rank.get(pid),
             )
-            for cid in ordered
+            for pid in keep
+            if pid in chunks
         ]
 
         did_rerank = False
@@ -121,14 +125,14 @@ class HybridRetriever:
             rerank = False
         if rerank and self.reranker is not None and hits:
             did_rerank = True
-            t2 = time.perf_counter()
+            t3 = time.perf_counter()
             pool = hits[: self.rerank_candidates]
             scores = self.reranker.score(query, [h.chunk.context_text for h in pool])
             for h, s in zip(pool, scores, strict=True):
                 h.rerank_score = s
                 h.score = s
             hits = sorted(pool, key=lambda h: h.score, reverse=True)
-            t["rerank"] = (time.perf_counter() - t2) * 1000
+            t["rerank"] = (time.perf_counter() - t3) * 1000
 
         t["total"] = (time.perf_counter() - t0) * 1000
         return RetrievalResult(

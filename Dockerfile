@@ -24,5 +24,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"
 
-# One worker per container: scale by running more containers, not more workers.
+# Two worker processes per container: request handling is Python (one core per process
+# because of the GIL), model inference runs in ONNX threads alongside it. Each worker
+# gets cores / WEB_CONCURRENCY inference slots. Scale further with more containers.
+ENV WEB_CONCURRENCY=2
 CMD ["uvicorn", "grounded_rag.api:app", "--host", "0.0.0.0", "--port", "8000"]

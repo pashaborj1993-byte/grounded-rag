@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     # Vector store
     qdrant_url: str | None = "http://localhost:6333"
+    qdrant_grpc: bool = True
     qdrant_path: str | None = None  # set to ":memory:" for tests / local experiments
     collection: str = "docs"
 
@@ -55,7 +56,12 @@ class Settings(BaseSettings):
     # Load handling (see gate.py)
     # One model thread per request and one request per core beats several
     # multi-threaded requests fighting over the same cores.
-    inference_concurrency: int = Field(default_factory=lambda: os.cpu_count() or 2)
+    # Cores are split between uvicorn worker processes (WEB_CONCURRENCY).
+    inference_concurrency: int = Field(
+        default_factory=lambda: max(
+            1, (os.cpu_count() or 2) // int(os.environ.get("WEB_CONCURRENCY", "1"))
+        )
+    )
     inference_max_queue: int = 256
     inference_queue_timeout_s: float = 5.0
     onnx_threads: int | None = 1  # threads per model call; None = all cores
