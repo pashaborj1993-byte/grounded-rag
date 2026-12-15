@@ -90,6 +90,9 @@ class AskResponse(BaseModel):
     raw_answer: str | None = Field(
         None, description="Model output before unsupported sentences were removed"
     )
+    top_relevance: float | None = Field(
+        None, description="Reranker score (0-1) of the best passage; low means weak evidence"
+    )
     model: str
     timings_ms: dict[str, float]
 
@@ -124,6 +127,7 @@ def to_response(r: AnswerResult) -> AskResponse:
             for c in v.claims
         ],
         raw_answer=r.raw_answer,
+        top_relevance=None if r.top_relevance is None else round(r.top_relevance, 4),
         model=r.model,
         timings_ms=r.timings_ms,
     )

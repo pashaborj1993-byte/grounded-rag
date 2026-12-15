@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     reranker: Literal["cross-encoder", "lexical", "none"] = "cross-encoder"
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     candidates_per_retriever: int = 30
-    rerank_candidates: int = 20
+    rerank_candidates: int = 10
     rrf_k: int = 60
     bm25_avg_doc_len: float = 200.0
 

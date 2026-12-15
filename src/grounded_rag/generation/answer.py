@@ -31,6 +31,7 @@ class AnswerResult:
     raw_answer: str | None
     model: str
     timings_ms: dict[str, float] = field(default_factory=dict)
+    top_relevance: float | None = None  # reranker score of the best passage
 
 
 class Answerer:
@@ -59,12 +60,13 @@ class Answerer:
         run = self.gate.run if self.gate else run_in_threadpool
         res = await run(self.retriever.retrieve, question, self.context_chunks, sources=sources)
         chunks = [h.chunk for h in res.hits]
+        top = res.hits[0].rerank_score if res.hits else None
         reason = None
         if not chunks:
             reason = "no matching passages"
         elif (top := res.hits[0].rerank_score) is not None and top < self.min_relevance:
             reason = f"best passage relevance {top:.3f} is below {self.min_relevance}"
-        return chunks, reason, res.timings_ms
+        return chunks, reason, res.timings_ms, top
 
     def _abstain(self, reason: str, chunks: list[Chunk], timings: dict) -> AnswerResult:
         return AnswerResult(
@@ -111,14 +113,16 @@ class Answerer:
 
     async def answer(self, question: str, sources: list[str] | None = None) -> AnswerResult:
         t0 = time.perf_counter()
-        chunks, reason, rt = await self._retrieve(question, sources)
+        chunks, reason, rt, top = await self._retrieve(question, sources)
         timings = {"retrieval": rt.get("total", 0.0)}
         if reason:
-            return self._abstain(reason, chunks, timings)
-        t1 = time.perf_counter()
-        raw = await self.llm.complete(build_messages(question, chunks), self.max_tokens)
-        timings["generation"] = round((time.perf_counter() - t1) * 1000, 2)
-        result = await self._finish(raw, chunks, timings)
+            result = self._abstain(reason, chunks, timings)
+        else:
+            t1 = time.perf_counter()
+            raw = await self.llm.complete(build_messages(question, chunks), self.max_tokens)
+            timings["generation"] = round((time.perf_counter() - t1) * 1000, 2)
+            result = await self._finish(raw, chunks, timings)
+        result.top_relevance = top
         result.timings_ms["total"] = round((time.perf_counter() - t0) * 1000, 2)
         return result
 
@@ -128,11 +132,13 @@ class Answerer:
         """Yields (event, data): sources, token*, final. Tokens are unverified until
         the final event, which carries the verified answer and citation checks."""
         t0 = time.perf_counter()
-        chunks, reason, rt = await self._retrieve(question, sources)
+        chunks, reason, rt, top = await self._retrieve(question, sources)
         timings = {"retrieval": rt.get("total", 0.0)}
         yield "sources", chunks
         if reason:
-            yield "final", self._abstain(reason, chunks, timings)
+            result = self._abstain(reason, chunks, timings)
+            result.top_relevance = top
+            yield "final", result
             return
         t1 = time.perf_counter()
         parts: list[str] = []
@@ -141,5 +147,6 @@ class Answerer:
             yield "token", piece
         timings["generation"] = round((time.perf_counter() - t1) * 1000, 2)
         result = await self._finish("".join(parts), chunks, timings)
+        result.top_relevance = top
         result.timings_ms["total"] = round((time.perf_counter() - t0) * 1000, 2)
         yield "final", result

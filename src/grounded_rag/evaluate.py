@@ -40,19 +40,22 @@ DEFAULT_DOCS = ROOT / "sample_docs"
 # Minimum scores for --gate. CI runs the offline configuration on every push, so these
 # are tuned to it: they catch regressions in chunking, BM25, fusion and verification.
 GATES = {
-    "retrieval.hybrid+rerank.recall@5": 0.95,
-    "retrieval.hybrid+rerank.mrr": 0.90,
+    "retrieval.hybrid+rerank top 10.recall@5": 0.95,
+    "retrieval.hybrid+rerank top 10.mrr": 0.90,
     "answer.correct": 0.85,
     "answer.raw_faithfulness": 0.95,
     "answer.citation_accuracy": 0.90,
     "answer.abstain_unanswerable": 0.45,
 }
 
+# (name, mode, rerank, rerank_candidates)
 RETRIEVAL_CONFIGS = [
-    ("dense", "dense", False),
-    ("bm25", "sparse", False),
-    ("hybrid", "hybrid", False),
-    ("hybrid+rerank", "hybrid", True),
+    ("dense", "dense", False, None),
+    ("bm25", "sparse", False, None),
+    ("hybrid", "hybrid", False, None),
+    ("hybrid+rerank top 5", "hybrid", True, 5),
+    ("hybrid+rerank top 10", "hybrid", True, 10),
+    ("hybrid+rerank top 20", "hybrid", True, 20),
 ]
 
 
@@ -135,7 +138,9 @@ def build_pipeline(settings: Settings, docs: Path, http: httpx.AsyncClient):
 def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dict:
     answerable = [q for q in questions if q.answerable]
     out = {}
-    for name, mode, rerank in RETRIEVAL_CONFIGS:
+    default_candidates = retriever.rerank_candidates
+    for name, mode, rerank, candidates in RETRIEVAL_CONFIGS:
+        retriever.rerank_candidates = candidates or default_candidates
         r1 = r5 = rr = 0.0
         lat: list[float] = []
         misses = []
@@ -158,6 +163,7 @@ def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dic
             "p95_ms": round(_pct(lat, 95), 1),
             "misses@5": misses,
         }
+    retriever.rerank_candidates = default_candidates
     return out
 
 
@@ -183,6 +189,7 @@ async def eval_answers(answerer: Answerer, questions: list[Question]) -> tuple[d
                 "claims": len(claims),
                 "dropped_claims": sum(not c.supported for c in claims),
                 "latency_ms": r.timings_ms.get("total", 0.0),
+                "top_relevance": r.top_relevance,
             }
         )
     ans = [x for x in rows if x["answerable"]]
@@ -191,7 +198,13 @@ async def eval_answers(answerer: Answerer, questions: list[Question]) -> tuple[d
     kept = sum(x["supported_claims"] for x in answered)
     total = sum(x["claims"] for x in answered)
     lat = [x["latency_ms"] for x in rows]
+    rel_a = [x["top_relevance"] for x in ans if x["top_relevance"] is not None]
+    rel_u = [x["top_relevance"] for x in unans if x["top_relevance"] is not None]
     summary = {
+        # Calibration aid for RAG_MIN_RELEVANCE: best-passage scores for covered vs.
+        # uncovered questions. A good threshold sits between the two.
+        "relevance_answerable_p10": round(_pct(rel_a, 10), 4) if rel_a else None,
+        "relevance_unanswerable_max": round(max(rel_u), 4) if rel_u else None,
         # The answer contains every expected fact (e.g. "250 EUR").
         "correct": round(sum(x["correct"] for x in ans) / len(ans), 3),
         # Of the claims the model made, the share its citations actually support.
@@ -242,6 +255,13 @@ def to_markdown(report: dict) -> str:
         f'| Says "I don\'t know" when the docs do cover it | {a["false_abstain"]:.2f} |',
         f"| Latency p50 / p95 (ms) | {a['p50_ms']} / {a['p95_ms']} |",
     ]
+    if a.get("relevance_unanswerable_max") is not None:
+        lines += [
+            "",
+            f"Best-passage relevance: 10th percentile for covered questions "
+            f"{a['relevance_answerable_p10']}, highest for uncovered questions "
+            f"{a['relevance_unanswerable_max']} (calibrates `RAG_MIN_RELEVANCE`).",
+        ]
     return "\n".join(lines)
 
 
@@ -249,7 +269,7 @@ def flatten(report: dict) -> dict[str, float]:
     flat = {f"answer.{k}": v for k, v in report["answer"].items()}
     for name, m in report["retrieval"].items():
         for k, v in m.items():
-            if isinstance(v, int | float):
+            if isinstance(v, int | float) and not isinstance(v, bool):
                 flat[f"retrieval.{name}.{k}"] = v
     return flat
 
