@@ -20,10 +20,10 @@ class Reranker(Protocol):
 
 
 class CrossEncoderReranker:
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, threads: int | None = None) -> None:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-        self._model = TextCrossEncoder(model_name)
+        self._model = TextCrossEncoder(model_name, threads=threads)
 
     def score(self, query: str, passages: list[str]) -> list[float]:
         if not passages:
@@ -47,4 +47,4 @@ def build_reranker(settings: Settings) -> Reranker | None:
         return None
     if settings.reranker == "lexical":
         return LexicalReranker()
-    return CrossEncoderReranker(settings.reranker_model)
+    return CrossEncoderReranker(settings.reranker_model, settings.onnx_threads)

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from starlette.concurrency import run_in_threadpool
 
+from grounded_rag.gate import InferenceGate
 from grounded_rag.generation.citations import (
     CitationVerifier,
     Verification,
@@ -43,7 +44,9 @@ class Answerer:
         min_relevance: float = 0.05,
         drop_unsupported: bool = True,
         max_tokens: int = 700,
+        gate: InferenceGate | None = None,
     ) -> None:
+        self.gate = gate
         self.retriever = retriever
         self.llm = llm
         self.verifier = verifier
@@ -53,9 +56,8 @@ class Answerer:
         self.max_tokens = max_tokens
 
     async def _retrieve(self, question: str, sources: list[str] | None):
-        res = await run_in_threadpool(
-            self.retriever.retrieve, question, self.context_chunks, sources=sources
-        )
+        run = self.gate.run if self.gate else run_in_threadpool
+        res = await run(self.retriever.retrieve, question, self.context_chunks, sources=sources)
         chunks = [h.chunk for h in res.hits]
         reason = None
         if not chunks:

@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     support_threshold: float = 0.5
     drop_unsupported: bool = True
 
+    # Load handling (see gate.py)
+    inference_concurrency: int = 4
+    inference_max_queue: int = 256
+    inference_queue_timeout_s: float = 5.0
+    onnx_threads: int | None = None  # threads per model; None = onnxruntime default
+
     # Chunking
     chunk_max_tokens: int = 350
     chunk_overlap_tokens: int = 50

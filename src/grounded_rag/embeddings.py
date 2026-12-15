@@ -24,10 +24,10 @@ class Embedder(Protocol):
 
 
 class FastEmbedEmbedder:
-    def __init__(self, model_name: str, batch_size: int = 64) -> None:
+    def __init__(self, model_name: str, batch_size: int = 64, threads: int | None = None) -> None:
         from fastembed import TextEmbedding
 
-        self._model = TextEmbedding(model_name)
+        self._model = TextEmbedding(model_name, threads=threads)
         self._batch_size = batch_size
         self.dim = len(next(iter(self._model.embed(["dimension probe"]))))
 
@@ -66,4 +66,6 @@ class HashingEmbedder:
 def build_embedder(settings: Settings) -> Embedder:
     if settings.embedder == "hashing":
         return HashingEmbedder()
-    return FastEmbedEmbedder(settings.embedding_model, settings.embedding_batch_size)
+    return FastEmbedEmbedder(
+        settings.embedding_model, settings.embedding_batch_size, settings.onnx_threads
+    )

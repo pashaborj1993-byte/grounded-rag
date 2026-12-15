@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from grounded_rag import __version__
 from grounded_rag.config import Settings, get_settings
 from grounded_rag.embeddings import build_embedder
+from grounded_rag.gate import InferenceGate, Overloaded
 from grounded_rag.generation.answer import Answerer, AnswerResult
 from grounded_rag.generation.citations import CitationVerifier
 from grounded_rag.generation.llm import LLMError, build_llm
@@ -155,6 +156,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rerank_candidates=settings.rerank_candidates,
             rrf_k=settings.rrf_k,
         )
+        gate = InferenceGate(
+            settings.inference_concurrency,
+            settings.inference_max_queue,
+            settings.inference_queue_timeout_s,
+        )
+        app.state.gate = gate
         http = httpx.AsyncClient(
             timeout=httpx.Timeout(settings.llm_timeout_s, connect=5.0),
             limits=httpx.Limits(max_connections=200, max_keepalive_connections=50),
@@ -170,12 +177,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             min_relevance=settings.min_relevance,
             drop_unsupported=settings.drop_unsupported,
             max_tokens=settings.llm_max_tokens,
+            gate=gate,
         )
         yield
         await http.aclose()
         store.client.close()
 
     app = FastAPI(title="grounded-rag", version=__version__, lifespan=lifespan)
+
+    @app.exception_handler(Overloaded)
+    async def overloaded(request: Request, exc: Overloaded):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            {"detail": f"overloaded: {exc}"},
+            status_code=503,
+            headers={"Retry-After": str(exc.retry_after_s)},
+        )
 
     def state(request: Request):
         return request.app.state
@@ -236,11 +254,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(422, f"Could not parse {file.filename!r}: {e}") from e
         return chunk_document(doc, st.chunker)
 
+    @app.get("/metrics")
+    def metrics(st: State) -> Response:
+        """Prometheus text format: inference queue state for autoscaling and alerts."""
+        g = st.gate
+        body = (
+            f"rag_inference_running {g.running}\n"
+            f"rag_inference_waiting {g.waiting}\n"
+            f"rag_inference_concurrency {g.concurrency}\n"
+            f"rag_inference_rejected_total {g.rejected}\n"
+        )
+        return Response(body, media_type="text/plain; version=0.0.4")
+
     @app.post("/search", response_model=SearchResponse)
-    def search(req: SearchRequest, st: State, response: Response):
+    async def search(req: SearchRequest, st: State, response: Response):
         """Hybrid retrieval. ``mode`` and ``rerank`` exist to compare the stages."""
-        res = st.retriever.retrieve(
-            req.query, req.top_k, mode=req.mode, rerank=req.rerank, sources=req.sources
+        res = await st.gate.run(
+            st.retriever.retrieve,
+            req.query,
+            req.top_k,
+            mode=req.mode,
+            rerank=req.rerank,
+            sources=req.sources,
         )
         response.headers["Server-Timing"] = ", ".join(
             f"{k};dur={v}" for k, v in res.timings_ms.items()
