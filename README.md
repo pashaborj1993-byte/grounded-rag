@@ -3,8 +3,8 @@
 Ask questions about a company's internal documents and get answers that cite the exact
 passage they came from, with every citation checked before the answer is returned.
 
-> **Status:** milestone 1 of 6 (ingestion and chunking). Search is dense-only for now;
-> hybrid search, answers and citation checks land in the next milestones.
+> **Status:** milestone 2 of 6 (hybrid search). Answers and citation checks land in the
+> next milestones.
 
 ## Quick start
 
@@ -23,7 +23,7 @@ curl -s localhost:8000/search -H 'content-type: application/json' \
 | `GET` | `/documents` | List indexed documents with chunk counts. |
 | `DELETE` | `/documents/{doc_id}` | Remove a document and its chunks. |
 | `POST` | `/chunks/preview` | Show how a file would be chunked, without storing it. |
-| `POST` | `/search` | Retrieve the best passages for a query. |
+| `POST` | `/search` | Hybrid retrieval. Options: `mode` (`hybrid`, `dense`, `sparse`), `rerank`, `sources` filter. Returns per-stage ranks and timings. |
 | `GET` | `/healthz`, `/readyz` | Liveness, and readiness (vector store reachable). |
 
 ## Chunking strategy
@@ -45,6 +45,29 @@ so the chunker follows the document's own structure instead of cutting every N c
 Re-ingesting a file writes the new chunks first and then deletes the stale ones, so
 searches never see a half-indexed document.
 
+## Retrieval
+
+```
+query ─┬─> embed ──> Qdrant dense search (top 30) ──┐
+       │                                             ├─> Reciprocal Rank Fusion ─> cross-encoder rerank (top 20) ─> top k
+       └─> BM25 ──> Qdrant sparse search (top 30) ───┘
+```
+
+- **Dense vectors** (bge-small) match meaning: "vacation days" finds "paid time off".
+- **BM25** matches exact tokens that embeddings blur: `SEV2`, `X-Helio-Key`, `429`.
+  Term weights are stored as a Qdrant sparse vector and Qdrant applies IDF at query time,
+  so BM25 stays correct as documents change, with no vocabulary to keep in sync.
+- Both searches go to Qdrant in **one batched round trip**.
+- **Reciprocal Rank Fusion** merges the two lists by rank (`1 / (60 + rank)`), so the
+  different score scales never need tuning.
+- A **cross-encoder** (ms-marco-MiniLM-L-6) reads the query and each candidate together
+  and re-orders the top 20. It is the most accurate stage and the most expensive one, so
+  it only sees the shortlist.
+
+Every hit reports its `dense_rank`, `sparse_rank`, `rrf_score` and `rerank_score`, and
+the response includes a `Server-Timing` header, so you can see why a passage ranked where
+it did and where the time went.
+
 ## Design choices
 
 - **Qdrant** over ChromaDB: it runs as its own scalable server, supports dense and sparse
@@ -62,12 +85,14 @@ pip install -e ".[dev]"
 make test lint
 ```
 
-Tests run fully offline: they use an in-memory Qdrant and a deterministic hashing embedder.
+Tests run fully offline: they use an in-memory Qdrant, a deterministic hashing embedder
+and a lexical stand-in for the reranker. CI also builds the Docker image and runs a smoke
+test with the real models against a real Qdrant.
 
 ## Roadmap
 
 - [x] 1. Ingestion (Markdown, HTML, PDF), structure-aware chunking, Qdrant indexing
-- [ ] 2. Hybrid retrieval: dense vectors + BM25, Reciprocal Rank Fusion, cross-encoder reranking
+- [x] 2. Hybrid retrieval: dense vectors + BM25, Reciprocal Rank Fusion, cross-encoder reranking
 - [ ] 3. Grounded answers with verified citations (Ollama, OpenAI, Anthropic), streaming
 - [ ] 4. Evaluation set: retrieval recall/MRR, answer faithfulness, citation accuracy in CI
 - [ ] 5. Load tests (Locust) with measured latency and throughput

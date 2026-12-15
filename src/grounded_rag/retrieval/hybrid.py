@@ -1,0 +1,124 @@
+"""Hybrid retrieval: dense + BM25 -> Reciprocal Rank Fusion -> cross-encoder rerank.
+
+Why both retrievers:
+- Dense vectors match meaning ("time off" ~ "vacation"), but blur exact tokens such as
+  error codes, product names and numbers ("SEV2", "X-Helio-Key", "429").
+- BM25 matches exact tokens, but misses paraphrases.
+
+Why RRF: the two retrievers' scores live on different scales (cosine vs. BM25), so
+adding them needs fragile tuning. RRF only uses ranks: score = sum(1 / (k + rank)).
+It is robust, has one parameter, and is the standard choice for hybrid search.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+from grounded_rag.embeddings import Embedder
+from grounded_rag.models import Chunk
+from grounded_rag.retrieval.bm25 import BM25Encoder
+from grounded_rag.retrieval.rerank import Reranker
+from grounded_rag.store.qdrant_store import ChunkStore
+
+
+@dataclass
+class Hit:
+    chunk: Chunk
+    score: float  # final score: rerank score if reranked, else RRF score
+    rrf_score: float
+    dense_rank: int | None = None
+    sparse_rank: int | None = None
+    rerank_score: float | None = None
+
+
+@dataclass
+class RetrievalResult:
+    hits: list[Hit]
+    timings_ms: dict[str, float] = field(default_factory=dict)
+
+
+def rrf_fuse(rankings: dict[str, list[str]], k: int = 60) -> dict[str, float]:
+    """Reciprocal Rank Fusion over several ranked lists of ids (rank 1 = best)."""
+    scores: dict[str, float] = {}
+    for ranked in rankings.values():
+        for rank, cid in enumerate(ranked, start=1):
+            scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank)
+    return scores
+
+
+class HybridRetriever:
+    def __init__(
+        self,
+        store: ChunkStore,
+        embedder: Embedder,
+        bm25: BM25Encoder,
+        reranker: Reranker | None,
+        *,
+        candidates_per_retriever: int = 30,
+        rerank_candidates: int = 20,
+        rrf_k: int = 60,
+    ) -> None:
+        self.store = store
+        self.embedder = embedder
+        self.bm25 = bm25
+        self.reranker = reranker
+        self.candidates_per_retriever = candidates_per_retriever
+        self.rerank_candidates = rerank_candidates
+        self.rrf_k = rrf_k
+
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 5,
+        *,
+        mode: str = "hybrid",
+        rerank: bool = True,
+        sources: list[str] | None = None,
+    ) -> RetrievalResult:
+        t: dict[str, float] = {}
+        t0 = time.perf_counter()
+
+        dense_vec = self.embedder.embed_query(query) if mode in ("hybrid", "dense") else None
+        sparse_vec = self.bm25.encode_query(query) if mode in ("hybrid", "sparse") else None
+        t["encode"] = (time.perf_counter() - t0) * 1000
+
+        t1 = time.perf_counter()
+        dense_hits, sparse_hits = self.store.hybrid_candidates(
+            dense_vec, sparse_vec, self.candidates_per_retriever, sources=sources
+        )
+        t["search"] = (time.perf_counter() - t1) * 1000
+
+        chunks: dict[str, Chunk] = {}
+        for c, _ in [*dense_hits, *sparse_hits]:
+            chunks[c.chunk_id] = c
+        dense_ids = [c.chunk_id for c, _ in dense_hits]
+        sparse_ids = [c.chunk_id for c, _ in sparse_hits]
+        fused = rrf_fuse({"dense": dense_ids, "sparse": sparse_ids}, self.rrf_k)
+        dense_rank = {cid: i for i, cid in enumerate(dense_ids, start=1)}
+        sparse_rank = {cid: i for i, cid in enumerate(sparse_ids, start=1)}
+
+        ordered = sorted(fused, key=lambda cid: fused[cid], reverse=True)
+        hits = [
+            Hit(
+                chunk=chunks[cid],
+                score=fused[cid],
+                rrf_score=fused[cid],
+                dense_rank=dense_rank.get(cid),
+                sparse_rank=sparse_rank.get(cid),
+            )
+            for cid in ordered
+        ]
+
+        if rerank and self.reranker is not None and hits:
+            t2 = time.perf_counter()
+            pool = hits[: self.rerank_candidates]
+            scores = self.reranker.score(query, [h.chunk.context_text for h in pool])
+            for h, s in zip(pool, scores, strict=True):
+                h.rerank_score = s
+                h.score = s
+            hits = sorted(pool, key=lambda h: h.score, reverse=True)
+            t["rerank"] = (time.perf_counter() - t2) * 1000
+
+        t["total"] = (time.perf_counter() - t0) * 1000
+        return RetrievalResult(hits=hits[:top_k], timings_ms={k: round(v, 2) for k, v in t.items()})

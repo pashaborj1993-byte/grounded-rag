@@ -8,10 +8,10 @@ in its threadpool, so it never blocks the event loop.
 """
 
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from grounded_rag import __version__
@@ -21,17 +21,32 @@ from grounded_rag.ingest.chunker import ChunkerConfig, chunk_document
 from grounded_rag.ingest.loaders import SUPPORTED_SUFFIXES, UnsupportedFileType, load_bytes
 from grounded_rag.ingest.pipeline import Ingestor
 from grounded_rag.models import Chunk, IngestResult
+from grounded_rag.retrieval.bm25 import BM25Encoder
+from grounded_rag.retrieval.hybrid import HybridRetriever
+from grounded_rag.retrieval.rerank import build_reranker
 from grounded_rag.store.qdrant_store import ChunkStore
 
 
 class SearchRequest(BaseModel):
-    query: str
-    top_k: int = 5
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int = Field(5, ge=1, le=50)
+    mode: Literal["hybrid", "dense", "sparse"] = "hybrid"
+    rerank: bool = True
+    sources: list[str] | None = Field(None, description="Only search these document sources")
 
 
 class SearchHit(BaseModel):
     score: float
     chunk: Chunk
+    rrf_score: float
+    dense_rank: int | None
+    sparse_rank: int | None
+    rerank_score: float | None
+
+
+class SearchResponse(BaseModel):
+    hits: list[SearchHit]
+    timings_ms: dict[str, float]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -50,7 +65,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embedder = embedder
         app.state.store = store
         app.state.chunker = chunker
-        app.state.ingestor = Ingestor(store, embedder, chunker)
+        bm25 = BM25Encoder(avg_doc_len=settings.bm25_avg_doc_len)
+        app.state.ingestor = Ingestor(store, embedder, chunker, bm25)
+        app.state.retriever = HybridRetriever(
+            store,
+            embedder,
+            bm25,
+            build_reranker(settings),
+            candidates_per_retriever=settings.candidates_per_retriever,
+            rerank_candidates=settings.rerank_candidates,
+            rrf_k=settings.rrf_k,
+        )
         yield
         store.client.close()
 
@@ -115,11 +140,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(422, f"Could not parse {file.filename!r}: {e}") from e
         return chunk_document(doc, st.chunker)
 
-    @app.post("/search", response_model=list[SearchHit])
-    def search(req: SearchRequest, st: State):
-        """Dense-only search for now; replaced by hybrid retrieval in milestone 2."""
-        vec = st.embedder.embed_query(req.query)
-        return [SearchHit(score=s, chunk=c) for c, s in st.store.dense_search(vec, req.top_k)]
+    @app.post("/search", response_model=SearchResponse)
+    def search(req: SearchRequest, st: State, response: Response):
+        """Hybrid retrieval. ``mode`` and ``rerank`` exist to compare the stages."""
+        res = st.retriever.retrieve(
+            req.query, req.top_k, mode=req.mode, rerank=req.rerank, sources=req.sources
+        )
+        response.headers["Server-Timing"] = ", ".join(
+            f"{k};dur={v}" for k, v in res.timings_ms.items()
+        )
+        return SearchResponse(
+            hits=[
+                SearchHit(
+                    score=h.score,
+                    chunk=h.chunk,
+                    rrf_score=h.rrf_score,
+                    dense_rank=h.dense_rank,
+                    sparse_rank=h.sparse_rank,
+                    rerank_score=h.rerank_score,
+                )
+                for h in res.hits
+            ],
+            timings_ms=res.timings_ms,
+        )
 
     return app
 

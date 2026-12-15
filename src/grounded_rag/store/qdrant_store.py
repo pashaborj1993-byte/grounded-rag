@@ -1,7 +1,8 @@
 """Qdrant-backed chunk store.
 
-Vectors are *named* ("dense") so the sparse BM25 vector can be added next to it in the
-hybrid-search milestone without changing the point layout.
+Each point holds two named vectors for the same chunk:
+- ``dense``: the embedding (cosine similarity)
+- ``bm25``: term-frequency weights; Qdrant applies IDF at query time (``Modifier.IDF``)
 """
 
 from __future__ import annotations
@@ -13,8 +14,14 @@ from qdrant_client import QdrantClient, models
 
 from grounded_rag.config import Settings
 from grounded_rag.models import Chunk
+from grounded_rag.retrieval.bm25 import SparseVec
 
 DENSE = "dense"
+SPARSE = "bm25"
+
+
+class SchemaMismatch(RuntimeError):
+    pass
 
 
 def _point_id(chunk_id: str) -> str:
@@ -41,18 +48,29 @@ class ChunkStore:
 
     def ensure_collection(self) -> None:
         if self.client.collection_exists(self.collection):
+            self._check_schema()
             return
         self.client.create_collection(
             collection_name=self.collection,
             vectors_config={
                 DENSE: models.VectorParams(size=self.dim, distance=models.Distance.COSINE)
             },
+            sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
             # Small ingest batches should become searchable quickly.
             optimizers_config=models.OptimizersConfigDiff(indexing_threshold=10_000),
         )
         for field in ("doc_id", "source"):
             self.client.create_payload_index(
                 self.collection, field, field_schema=models.PayloadSchemaType.KEYWORD
+            )
+
+    def _check_schema(self) -> None:
+        params = self.client.get_collection(self.collection).config.params
+        dense = params.vectors.get(DENSE) if isinstance(params.vectors, dict) else None
+        if dense is None or dense.size != self.dim or SPARSE not in (params.sparse_vectors or {}):
+            raise SchemaMismatch(
+                f"Collection {self.collection!r} was built with a different schema or embedding "
+                "model. Re-index into a new collection (set RAG_COLLECTION) or delete it."
             )
 
     def _doc_filter(self, doc_id: str) -> models.Filter:
@@ -73,23 +91,36 @@ class ChunkStore:
             )
         return n
 
-    def upsert(self, chunks: Sequence[Chunk], vectors: Sequence[list[float]]) -> None:
-        if len(chunks) != len(vectors):
-            raise ValueError("chunks and vectors must have the same length")
+    def upsert(
+        self, chunks: Sequence[Chunk], dense: Sequence[list[float]], sparse: Sequence[SparseVec]
+    ) -> None:
+        if not len(chunks) == len(dense) == len(sparse):
+            raise ValueError("chunks, dense and sparse must have the same length")
         points = [
-            models.PointStruct(id=_point_id(c.chunk_id), vector={DENSE: v}, payload=c.model_dump())
-            for c, v in zip(chunks, vectors, strict=True)
+            models.PointStruct(
+                id=_point_id(c.chunk_id),
+                vector={
+                    DENSE: d,
+                    SPARSE: models.SparseVector(indices=s.indices, values=s.values),
+                },
+                payload=c.model_dump(),
+            )
+            for c, d, s in zip(chunks, dense, sparse, strict=True)
         ]
         for i in range(0, len(points), 256):
             self.client.upsert(self.collection, points=points[i : i + 256], wait=True)
 
     def replace_doc(
-        self, doc_id: str, chunks: Sequence[Chunk], vectors: Sequence[list[float]]
+        self,
+        doc_id: str,
+        chunks: Sequence[Chunk],
+        dense: Sequence[list[float]],
+        sparse: Sequence[SparseVec],
     ) -> bool:
         """Write the new chunks first, then drop the old ones, so readers never see a
         half-empty document while it is being re-ingested."""
         existed = self.count_doc(doc_id) > 0
-        self.upsert(chunks, vectors)
+        self.upsert(chunks, dense, sparse)
         if existed:
             keep = [_point_id(c.chunk_id) for c in chunks]
             stale = models.Filter(
@@ -101,11 +132,45 @@ class ChunkStore:
             )
         return existed
 
-    def dense_search(self, vector: list[float], limit: int = 10) -> list[tuple[Chunk, float]]:
-        res = self.client.query_points(
-            self.collection, query=vector, using=DENSE, limit=limit, with_payload=True
-        )
-        return [(Chunk(**p.payload), p.score) for p in res.points]
+    def hybrid_candidates(
+        self,
+        dense: list[float] | None,
+        sparse: SparseVec | None,
+        limit: int,
+        sources: list[str] | None = None,
+    ) -> tuple[list[tuple[Chunk, float]], list[tuple[Chunk, float]]]:
+        """Run the dense and BM25 searches in one round trip to Qdrant."""
+        flt = None
+        if sources:
+            flt = models.Filter(
+                must=[models.FieldCondition(key="source", match=models.MatchAny(any=sources))]
+            )
+        requests, kinds = [], []
+        if dense is not None:
+            requests.append(
+                models.QueryRequest(
+                    query=dense, using=DENSE, limit=limit, filter=flt, with_payload=True
+                )
+            )
+            kinds.append("dense")
+        if sparse is not None and sparse.indices:
+            requests.append(
+                models.QueryRequest(
+                    query=models.SparseVector(indices=sparse.indices, values=sparse.values),
+                    using=SPARSE,
+                    limit=limit,
+                    filter=flt,
+                    with_payload=True,
+                )
+            )
+            kinds.append("sparse")
+        out: dict[str, list[tuple[Chunk, float]]] = {"dense": [], "sparse": []}
+        if requests:
+            for kind, res in zip(
+                kinds, self.client.query_batch_points(self.collection, requests), strict=True
+            ):
+                out[kind] = [(Chunk(**p.payload), p.score) for p in res.points]
+        return out["dense"], out["sparse"]
 
     def list_documents(self) -> list[dict]:
         """Distinct documents with chunk counts (scrolls payload only; fine for admin use)."""

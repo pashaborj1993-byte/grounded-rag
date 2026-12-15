@@ -23,7 +23,7 @@ def test_ingest_list_search_delete(client):
     assert len(docs) == len(paths)
 
     q = {"query": "nightly hotel limit in London and Paris", "top_k": 3}
-    hits = client.post("/search", json=q).json()
+    hits = client.post("/search", json=q).json()["hits"]
     assert hits[0]["chunk"]["source"] == "expense-policy.md"
     assert hits[0]["chunk"]["heading_path"] == ["Travel", "Hotels"]
 
@@ -47,7 +47,7 @@ def test_reingest_changed_file_drops_stale_chunks(client):
     client.post("/documents", files=[("files", ("a.md", b"# A\n\n## One\nnew text only here."))])
     docs = client.get("/documents").json()
     assert docs[0]["chunks"] == 1
-    hit = client.post("/search", json={"query": "old text", "top_k": 5}).json()
+    hit = client.post("/search", json={"query": "old text", "top_k": 5}).json()["hits"]
     assert all("old text" not in h["chunk"]["text"] for h in hit)
 
 
@@ -55,7 +55,7 @@ def test_pdf_upload(client):
     pdf = make_pdf(["Quarterly revenue grew."])
     r = client.post("/documents", files=[("files", ("r.pdf", pdf))])
     assert r.status_code == 201
-    hit = client.post("/search", json={"query": "revenue", "top_k": 1}).json()[0]
+    hit = client.post("/search", json={"query": "revenue", "top_k": 1}).json()["hits"][0]
     assert hit["chunk"]["page"] == 1
 
 

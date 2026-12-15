@@ -11,9 +11,11 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install .
 
-# Bake the embedding model into the image so containers start fast and work offline.
+# Bake the models into the image so containers start fast and work offline.
 ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
-RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}')"
+ARG RERANKER_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}')" && \
+    python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder as T; T('${RERANKER_MODEL}')"
 
 RUN useradd --create-home --uid 10001 app && chown -R app /models
 USER app

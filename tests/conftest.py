@@ -12,7 +12,7 @@ SAMPLE_DOCS = Path(__file__).resolve().parent.parent / "sample_docs"
 @pytest.fixture
 def settings() -> Settings:
     # Offline + in-process: no Qdrant server, no model download.
-    return Settings(qdrant_path=":memory:", qdrant_url=None, embedder="hashing")
+    return Settings(qdrant_path=":memory:", qdrant_url=None, embedder="hashing", reranker="lexical")
 
 
 @pytest.fixture
