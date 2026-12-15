@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head><title>Postmortem: Route Optimiser Outage, 9 September 2026</title></head>
+<body>
+<nav>Engineering wiki &middot; Postmortems</nav>
+<h1>Postmortem: Route Optimiser Outage, 9 September 2026</h1>
+<h2>Summary</h2>
+<p>On 9 September 2026, the route optimiser was unavailable for 47 minutes, from 14:02 to
+14:49 CET. Customers could not create or re-plan routes. Shipment tracking was not
+affected. The incident was classified as SEV1.</p>
+<h2>Root cause</h2>
+<p>A configuration change lowered the connection pool size of the routing service from 200
+to 20 connections. Under normal afternoon load, requests queued for database connections,
+timed out after 30 seconds, and the load balancer marked all routing instances as
+unhealthy.</p>
+<h2>Timeline</h2>
+<ul>
+<li>13:55 The configuration change is deployed as part of a routine release.</li>
+<li>14:02 Error rates rise and the first SEV1 page fires.</li>
+<li>14:06 The primary on-call engineer acknowledges and becomes incident commander.</li>
+<li>14:31 The team identifies the pool size change as the cause.</li>
+<li>14:41 The configuration is rolled back.</li>
+<li>14:49 All routing instances are healthy again.</li>
+</ul>
+<h2>What went well</h2>
+<p>The page was acknowledged within the SEV1 window and the status page was updated within
+15 minutes.</p>
+<h2>Action items</h2>
+<ul>
+<li>Add a validation rule that rejects connection pool sizes below 100 in production.</li>
+<li>Add an alert on database connection wait time above 500 milliseconds.</li>
+<li>Roll out configuration changes to 10% of instances first (canary) before all instances.</li>
+</ul>
+<footer>Owner: Platform team</footer>
+</body>
+</html>

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: ruff format --check src tests
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t grounded-rag:ci .
+      - name: Smoke test with real Qdrant and real embeddings
+        run: |
+          docker compose up -d --wait
+          docker compose run --rm ingest
+          curl -fsS localhost:8000/readyz
+          curl -fsS -X POST localhost:8000/search -H 'content-type: application/json' \
+            -d '{"query":"How many days of paid time off do employees get?","top_k":1}' \
+            | tee /tmp/hit.json
+          grep -q "employee-handbook.md" /tmp/hit.json
+      - if: always()
+        run: docker compose logs && docker compose down -v

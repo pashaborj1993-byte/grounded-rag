@@ -1,0 +1,31 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.4
+    ports: ["6333:6333"]
+    volumes: ["qdrant_data:/qdrant/storage"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      RAG_QDRANT_URL: http://qdrant:6333
+    ports: ["8000:8000"]
+    depends_on:
+      qdrant: { condition: service_healthy }
+
+  # One-shot: `docker compose run --rm ingest` loads ./sample_docs into Qdrant.
+  ingest:
+    build: .
+    profiles: ["tools"]
+    environment:
+      RAG_QDRANT_URL: http://qdrant:6333
+    volumes: ["./sample_docs:/data:ro"]
+    command: ["grounded-rag-ingest", "/data"]
+    depends_on:
+      qdrant: { condition: service_healthy }
+
+volumes:
+  qdrant_data:
