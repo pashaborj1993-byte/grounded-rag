@@ -105,3 +105,15 @@ def test_adaptive_rerank_skips_when_retrievers_agree(retriever):
         assert "rerank" not in res.timings_ms or res.reranked
     finally:
         retriever.skip_on_agreement = False
+
+
+def test_concurrent_create_race_is_tolerated(monkeypatch):
+    client = QdrantClient(location=":memory:")
+    first = ChunkStore(client, "race", 384)
+    first.ensure_collection()
+    second = ChunkStore(client, "race", 384)
+    # Simulate losing the race: the existence check ran before the other worker created it.
+    monkeypatch.setattr(client, "collection_exists", lambda name: second._created_check(name))
+    calls = iter([False, True])
+    second._created_check = lambda name: next(calls)
+    second.ensure_collection()

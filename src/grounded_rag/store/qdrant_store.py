@@ -53,15 +53,25 @@ class ChunkStore:
         if self.client.collection_exists(self.collection):
             self._check_schema()
             return
-        self.client.create_collection(
-            collection_name=self.collection,
-            vectors_config={
-                DENSE: models.VectorParams(size=self.dim, distance=models.Distance.COSINE)
-            },
-            sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
-            # Small ingest batches should become searchable quickly.
-            optimizers_config=models.OptimizersConfigDiff(indexing_threshold=10_000),
-        )
+        try:
+            self.client.create_collection(
+                collection_name=self.collection,
+                vectors_config={
+                    DENSE: models.VectorParams(size=self.dim, distance=models.Distance.COSINE)
+                },
+                sparse_vectors_config={
+                    SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)
+                },
+                # Small ingest batches should become searchable quickly.
+                optimizers_config=models.OptimizersConfigDiff(indexing_threshold=10_000),
+            )
+        except Exception:
+            # Several workers or replicas start at once and race to create it: fine if
+            # another one won, as long as the schema matches.
+            if not self.client.collection_exists(self.collection):
+                raise
+            self._check_schema()
+            return
         for field in ("doc_id", "source"):
             self.client.create_payload_index(
                 self.collection, field, field_schema=models.PayloadSchemaType.KEYWORD
