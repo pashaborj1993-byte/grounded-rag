@@ -42,7 +42,7 @@ flowchart LR
         A -- no --> RR[Cross-encoder rerank<br/>top 10]
         A -- yes --> T
         RR --> T{Best passage<br/>relevant enough?}
-        T -- no --> IDK["I don't know"<br/>no LLM call]
+        T -- no --> IDK["I don't know<br/>(no LLM call)"]
         T -- yes --> LLM[LLM: Ollama / OpenAI /<br/>Anthropic / extractive]
         LLM --> V[Citation verifier<br/>numbers + terms per claim]
         V --> OUT[Answer + checked citations<br/>+ quotes + timings]
