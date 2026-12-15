@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     env:
-      FASTEMBED_CACHE_PATH: ~/.cache/fastembed
+      FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
