@@ -20,14 +20,19 @@ class Reranker(Protocol):
 
 
 class CrossEncoderReranker:
-    def __init__(self, model_name: str, threads: int | None = None) -> None:
+    """Cross-encoder cost grows with input length, so passages are cut to ``max_words``.
+    The beginning of a chunk (breadcrumb + first sentences) carries most of the signal."""
+
+    def __init__(self, model_name: str, threads: int | None = None, max_words: int = 160) -> None:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
         self._model = TextCrossEncoder(model_name, threads=threads)
+        self.max_words = max_words
 
     def score(self, query: str, passages: list[str]) -> list[float]:
         if not passages:
             return []
+        passages = [" ".join(p.split()[: self.max_words]) for p in passages]
         # Raw logits -> 0..1 so scores are comparable across queries (used for thresholds).
         return [1 / (1 + math.exp(-s)) for s in self._model.rerank(query, passages)]
 
@@ -47,4 +52,6 @@ def build_reranker(settings: Settings) -> Reranker | None:
         return None
     if settings.reranker == "lexical":
         return LexicalReranker()
-    return CrossEncoderReranker(settings.reranker_model, settings.onnx_threads)
+    return CrossEncoderReranker(
+        settings.reranker_model, settings.onnx_threads, settings.rerank_max_words
+    )

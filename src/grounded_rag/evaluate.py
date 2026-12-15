@@ -40,22 +40,22 @@ DEFAULT_DOCS = ROOT / "sample_docs"
 # Minimum scores for --gate. CI runs the offline configuration on every push, so these
 # are tuned to it: they catch regressions in chunking, BM25, fusion and verification.
 GATES = {
-    "retrieval.hybrid+rerank top 10.recall@5": 0.95,
-    "retrieval.hybrid+rerank top 10.mrr": 0.90,
+    "retrieval.hybrid+adaptive rerank top 10.recall@5": 0.95,
+    "retrieval.hybrid+adaptive rerank top 10.mrr": 0.90,
     "answer.correct": 0.85,
     "answer.raw_faithfulness": 0.95,
     "answer.citation_accuracy": 0.90,
     "answer.abstain_unanswerable": 0.45,
 }
 
-# (name, mode, rerank, rerank_candidates)
+# (name, mode, rerank, rerank_candidates, skip rerank when dense and BM25 agree)
 RETRIEVAL_CONFIGS = [
-    ("dense", "dense", False, None),
-    ("bm25", "sparse", False, None),
-    ("hybrid", "hybrid", False, None),
-    ("hybrid+rerank top 5", "hybrid", True, 5),
-    ("hybrid+rerank top 10", "hybrid", True, 10),
-    ("hybrid+rerank top 20", "hybrid", True, 20),
+    ("dense", "dense", False, None, False),
+    ("bm25", "sparse", False, None, False),
+    ("hybrid", "hybrid", False, None, False),
+    ("hybrid+rerank top 20", "hybrid", True, 20, False),
+    ("hybrid+rerank top 10", "hybrid", True, 10, False),
+    ("hybrid+adaptive rerank top 10", "hybrid", True, 10, True),
 ]
 
 
@@ -121,6 +121,7 @@ def build_pipeline(settings: Settings, docs: Path, http: httpx.AsyncClient):
         candidates_per_retriever=settings.candidates_per_retriever,
         rerank_candidates=settings.rerank_candidates,
         rrf_k=settings.rrf_k,
+        skip_on_agreement=settings.rerank_skip_on_agreement,
     )
     llm = build_llm(settings, http)
     answerer = Answerer(
@@ -139,14 +140,18 @@ def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dic
     answerable = [q for q in questions if q.answerable]
     out = {}
     default_candidates = retriever.rerank_candidates
-    for name, mode, rerank, candidates in RETRIEVAL_CONFIGS:
+    default_skip = retriever.skip_on_agreement
+    for name, mode, rerank, candidates, skip in RETRIEVAL_CONFIGS:
         retriever.rerank_candidates = candidates or default_candidates
+        retriever.skip_on_agreement = skip
+        reranked = 0
         r1 = r5 = rr = 0.0
         lat: list[float] = []
         misses = []
         for q in answerable:
             res = retriever.retrieve(q.question, 10, mode=mode, rerank=rerank)
             lat.append(res.timings_ms["total"])
+            reranked += res.reranked
             ranks = [i for i, h in enumerate(res.hits, start=1) if _is_relevant(h.chunk, q)]
             first = ranks[0] if ranks else None
             r1 += first == 1
@@ -161,9 +166,11 @@ def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dic
             "mrr": round(rr / n, 3),
             "p50_ms": round(_pct(lat, 50), 1),
             "p95_ms": round(_pct(lat, 95), 1),
+            "reranked": round(reranked / n, 2),
             "misses@5": misses,
         }
     retriever.rerank_candidates = default_candidates
+    retriever.skip_on_agreement = default_skip
     return out
 
 
@@ -233,13 +240,13 @@ def to_markdown(report: dict) -> str:
         "",
         "**Retrieval** (a hit = right document and section)",
         "",
-        "| Stage | Recall@1 | Recall@5 | MRR | p50 ms | p95 ms |",
-        "|---|---|---|---|---|---|",
+        "| Stage | Recall@1 | Recall@5 | MRR | Reranked | p50 ms | p95 ms |",
+        "|---|---|---|---|---|---|---|",
     ]
     for name, m in report["retrieval"].items():
         lines.append(
             f"| {name} | {m['recall@1']:.2f} | {m['recall@5']:.2f} | {m['mrr']:.2f} "
-            f"| {m['p50_ms']} | {m['p95_ms']} |"
+            f"| {m['reranked']:.0%} | {m['p50_ms']} | {m['p95_ms']} |"
         )
     a = report["answer"]
     lines += [

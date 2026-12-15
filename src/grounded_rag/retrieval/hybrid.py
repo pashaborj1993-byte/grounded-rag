@@ -36,6 +36,7 @@ class Hit:
 class RetrievalResult:
     hits: list[Hit]
     timings_ms: dict[str, float] = field(default_factory=dict)
+    reranked: bool = False
 
 
 def rrf_fuse(rankings: dict[str, list[str]], k: int = 60) -> dict[str, float]:
@@ -58,7 +59,9 @@ class HybridRetriever:
         candidates_per_retriever: int = 30,
         rerank_candidates: int = 20,
         rrf_k: int = 60,
+        skip_on_agreement: bool = False,
     ) -> None:
+        self.skip_on_agreement = skip_on_agreement
         self.store = store
         self.embedder = embedder
         self.bm25 = bm25
@@ -110,7 +113,14 @@ class HybridRetriever:
             for cid in ordered
         ]
 
+        did_rerank = False
+        agree = bool(dense_ids and sparse_ids and dense_ids[0] == sparse_ids[0])
+        if rerank and self.skip_on_agreement and agree:
+            # Both retrievers independently ranked the same passage first: confident
+            # enough to skip the most expensive stage.
+            rerank = False
         if rerank and self.reranker is not None and hits:
+            did_rerank = True
             t2 = time.perf_counter()
             pool = hits[: self.rerank_candidates]
             scores = self.reranker.score(query, [h.chunk.context_text for h in pool])
@@ -121,4 +131,8 @@ class HybridRetriever:
             t["rerank"] = (time.perf_counter() - t2) * 1000
 
         t["total"] = (time.perf_counter() - t0) * 1000
-        return RetrievalResult(hits=hits[:top_k], timings_ms={k: round(v, 2) for k, v in t.items()})
+        return RetrievalResult(
+            hits=hits[:top_k],
+            timings_ms={k: round(v, 2) for k, v in t.items()},
+            reranked=did_rerank,
+        )

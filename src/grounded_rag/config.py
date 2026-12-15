@@ -1,6 +1,8 @@
+import os
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +26,9 @@ class Settings(BaseSettings):
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     candidates_per_retriever: int = 30
     rerank_candidates: int = 10
+    rerank_max_words: int = 160
+    # Skip the cross-encoder when dense and BM25 agree on the top passage.
+    rerank_skip_on_agreement: bool = True
     rrf_k: int = 60
     bm25_avg_doc_len: float = 200.0
 
@@ -48,10 +53,12 @@ class Settings(BaseSettings):
     drop_unsupported: bool = True
 
     # Load handling (see gate.py)
-    inference_concurrency: int = 4
+    # One model thread per request and one request per core beats several
+    # multi-threaded requests fighting over the same cores.
+    inference_concurrency: int = Field(default_factory=lambda: os.cpu_count() or 2)
     inference_max_queue: int = 256
     inference_queue_timeout_s: float = 5.0
-    onnx_threads: int | None = None  # threads per model; None = onnxruntime default
+    onnx_threads: int | None = 1  # threads per model call; None = all cores
 
     # Chunking
     chunk_max_tokens: int = 350

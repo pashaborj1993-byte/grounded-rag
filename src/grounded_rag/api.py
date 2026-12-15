@@ -159,6 +159,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             candidates_per_retriever=settings.candidates_per_retriever,
             rerank_candidates=settings.rerank_candidates,
             rrf_k=settings.rrf_k,
+            skip_on_agreement=settings.rerank_skip_on_agreement,
         )
         gate = InferenceGate(
             settings.inference_concurrency,

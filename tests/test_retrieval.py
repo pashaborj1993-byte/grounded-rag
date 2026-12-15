@@ -93,3 +93,15 @@ def test_schema_mismatch_is_detected():
     ChunkStore(client, "c", 384).ensure_collection()
     with pytest.raises(SchemaMismatch):
         ChunkStore(client, "c", 768).ensure_collection()
+
+
+def test_adaptive_rerank_skips_when_retrievers_agree(retriever):
+    retriever.skip_on_agreement = True
+    try:
+        res = retriever.retrieve("X-Helio-Signature HMAC-SHA256 webhook signing secret", 3)
+        top = res.hits[0]
+        if top.dense_rank == 1 and top.sparse_rank == 1:
+            assert not res.reranked and top.rerank_score is None
+        assert "rerank" not in res.timings_ms or res.reranked
+    finally:
+        retriever.skip_on_agreement = False
