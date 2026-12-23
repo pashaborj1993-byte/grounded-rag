@@ -45,6 +45,16 @@ jobs:
           cat eval-results/report.md >> "$GITHUB_STEP_SUMMARY"
           # Also in the log, which outlives the artifact; eval/results/ is copied from here.
           cat eval-results/report.json eval-results/answers.jsonl
+      - name: The no-Docker demo from the README works
+        run: |
+          make demo > demo.log 2>&1 &
+          timeout 240 sh -c 'until curl -fsS localhost:8000/readyz; do sleep 2; done' || { cat demo.log; exit 1; }
+          curl -fsS localhost:8000/ | grep -q "<title>grounded-rag</title>"
+          curl -fsS localhost:8000/ask -H 'content-type: application/json' \
+            -d '{"question":"What is the nightly hotel limit in Zurich?"}' | tee ask.json
+          python -c "
+          import json; c = json.load(open('ask.json'))['citations'][0]
+          assert (c['source'], c['line_start'], c['line_end']) == ('finance/expense-policy.md', 27, 28)"
       - uses: actions/upload-artifact@v4
         with:
           name: eval-results
