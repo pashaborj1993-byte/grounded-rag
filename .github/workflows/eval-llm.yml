@@ -1,15 +1,12 @@
 name: Evaluation with a local LLM
 
 # The full question set answered by a real model: Ollama on the runner's CPU, no API key.
-# Slow (up to an hour per model), so it only runs when something it measures changes.
+# Too slow for every push: start it by hand, or put the label "eval-llm" on a pull request
+# that changes the prompt, the citation checker or the questions.
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - src/grounded_rag/generation/prompt.py
-      - src/grounded_rag/generation/citations.py
-      - eval/*.jsonl
-      - .github/workflows/eval-llm.yml
+    types: [labeled]
 
 concurrency:
   group: eval-llm-${{ github.ref }}
@@ -17,6 +14,7 @@ concurrency:
 
 jobs:
   eval-llm:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'eval-llm'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:

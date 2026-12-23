@@ -4,7 +4,7 @@ times, which is much harsher than 50 people typing questions.
 
     locust -f loadtest/locustfile.py --host http://localhost:8000
 
-Questions come from the evaluation set, so retrieval does real work on every request.
+Questions are the 60 answerable ones from the evaluation set, so retrieval does real work on every request.
 The server-side time (from the response body) is recorded as its own entry, to separate
 time spent computing from time spent queueing.
 """
@@ -16,13 +16,8 @@ from pathlib import Path
 
 from locust import FastHttpUser, constant, events, tag, task
 
-QUESTIONS = [
-    json.loads(line)["question"]
-    for line in (Path(__file__).resolve().parent.parent / "eval" / "questions.jsonl")
-    .read_text()
-    .splitlines()
-    if line.strip()
-]
+_ROWS = (Path(__file__).resolve().parent.parent / "eval" / "questions.jsonl").read_text()
+QUESTIONS = [q["question"] for q in map(json.loads, _ROWS.splitlines()) if q["answerable"]]
 
 
 def _server_time(name: str, ms: float) -> None:

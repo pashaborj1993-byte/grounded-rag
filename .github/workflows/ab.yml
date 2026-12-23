@@ -13,6 +13,7 @@ jobs:
       - run: pip install locust && lscpu | head -20
       - run: |
           git worktree add ../base origin/main
+          cp eval/questions.jsonl ../base/eval/ && cp loadtest/locustfile.py ../base/loadtest/
           for d in "$PWD" "$PWD/../base" "$PWD"; do
             cd "$d"
             docker compose -p ab up -d --build --wait >/dev/null 2>&1
