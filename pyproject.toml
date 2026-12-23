@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "grounded-rag"
-version = "0.1.0"
+version = "0.2.0"
 description = "Production RAG over company docs: hybrid search (vectors + BM25 + reranking) with verified citations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,7 +23,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+chroma = ["chromadb>=1.0"]
+dev = ["grounded-rag[chroma]", "pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 grounded-rag-ingest = "grounded_rag.cli:main"

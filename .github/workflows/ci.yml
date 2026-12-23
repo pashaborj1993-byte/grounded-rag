@@ -18,8 +18,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -e ".[dev]"
-      - run: ruff check src tests
-      - run: ruff format --check src tests
+      - run: ruff check src tests eval
+      - run: ruff format --check src tests eval
       - run: pytest -q
 
   eval:
@@ -43,6 +43,18 @@ jobs:
         run: |
           grounded-rag-eval --out eval-results
           cat eval-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log, which outlives the artifact; eval/results/ is copied from here.
+          cat eval-results/report.json eval-results/answers.jsonl
+      - name: The no-Docker demo from the README works
+        run: |
+          make demo > demo.log 2>&1 &
+          timeout 240 sh -c 'until curl -fsS localhost:8000/readyz; do sleep 2; done' || { cat demo.log; exit 1; }
+          curl -fsS localhost:8000/ | grep -q "<title>grounded-rag</title>"
+          curl -fsS localhost:8000/ask -H 'content-type: application/json' \
+            -d '{"question":"What is the nightly hotel limit in Zurich?"}' | tee ask.json
+          python -c "
+          import json; c = json.load(open('ask.json'))['citations'][0]
+          assert (c['source'], c['line_start'], c['line_end']) == ('finance/expense-policy.md', 27, 28)"
       - uses: actions/upload-artifact@v4
         with:
           name: eval-results
@@ -88,13 +100,13 @@ jobs:
       - name: Load test at 10, 50 and 100 concurrent users (adaptive reranking)
         run: |
           loadtest/run.sh http://localhost:8000 60 10 50 100
-          { echo "### Load test: adaptive reranking (default)"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Load test: adaptive reranking (default)"; cat loadtest/results/summary.md; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Load test without reranking (throughput profile)
         run: |
           mv loadtest/results loadtest/results-rerank
           RAG_RERANKER=none docker compose up -d --wait api
           loadtest/run.sh http://localhost:8000 60 10 50 100
-          { echo "### Load test: no reranking"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Load test: no reranking"; cat loadtest/results/summary.md; } | tee -a "$GITHUB_STEP_SUMMARY"
           mv loadtest/results loadtest/results-norerank
       - uses: actions/upload-artifact@v4
         if: always()

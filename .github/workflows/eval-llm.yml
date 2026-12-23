@@ -1,0 +1,51 @@
+name: Evaluation with a local LLM
+
+# The full question set answered by a real model: Ollama on the runner's CPU, no API key.
+# Too slow for every push: start it by hand, or put the label "eval-llm" on a pull request
+# that changes the prompt, the citation checker or the questions.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: eval-llm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval-llm:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'eval-llm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["llama3.2:3b", "qwen2.5:3b"]
+    env:
+      FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
+      RAG_LLM_PROVIDER: ollama
+      RAG_LLM_MODEL: ${{ matrix.model }}
+      RAG_LLM_TIMEOUT_S: "300"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-bge-small-minilm-v1
+      - run: pip install -e .
+      - name: Start Ollama and pull the model
+        run: |
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
+          timeout 60 sh -c 'until curl -fsS localhost:11434/api/version; do sleep 1; done'
+          docker exec ollama ollama pull "$RAG_LLM_MODEL" 2>&1 | tail -1
+          curl -fsS localhost:11434/api/tags
+      - name: Evaluate answers
+        run: |
+          grounded-rag-eval --answers-only --out eval-results
+          cat eval-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log, which outlives the artifact; eval/results/ is copied from here.
+          cat eval-results/report.json eval-results/answers.jsonl

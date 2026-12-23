@@ -4,6 +4,7 @@ import pytest
 
 from grounded_rag.generation.citations import (
     CitationVerifier,
+    cite,
     heuristic_support,
     parse_claims,
     render_verified,
@@ -66,13 +67,14 @@ def test_number_formatting_is_normalised():
 
 
 def test_wrong_source_is_caught():
-    v = verify("Full-time employees receive 28 days of paid time off [3].")
+    v = verify("Full-time employees receive 14 days of paid time off [3].")
     assert not v.claims[0].supported
 
 
 def test_uncited_and_out_of_range_citations():
-    v = verify("Employees get 28 days of paid time off. Carry-over ends 31 March [7].")
+    v = verify("Employees get a free company car. Pets are welcome on Fridays [7].")
     assert [c.reason for c in v.claims] == ["no citation", "cites unknown source [7]"]
+    assert not any(c.repaired for c in v.claims)
     assert render_verified(v) == ABSTAIN
 
 
@@ -123,3 +125,54 @@ def test_wrapped_lines_and_lists():
     )
     assert [c.citations for c in claims] == [[1], [2], [3]]
     assert claims[0].text.startswith("Hotels cost 180 EUR in most cities and 250")
+
+
+@pytest.mark.parametrize(
+    "claim,source,ok",
+    [
+        ("Reviews take 3 days.", "Reviews take three working days.", True),
+        ("Reviews take five days.", "Reviews take three working days.", False),
+        ("The limit is twenty-five users.", "The limit is 25 users.", True),
+        ("Access lasts 2 days.", "Access lasts 2 hours.", False),
+        ("The budget is €1500.", "The budget is 1,500 EUR.", True),
+        ("SMS codes are accepted.", "SMS codes are not accepted.", False),
+        ("SMS codes aren't accepted.", "SMS codes are not accepted.", True),
+        (
+            "Alcohol is reimbursed at client dinners.",
+            "Alcohol is not reimbursed, except at client dinners.",
+            True,
+        ),
+    ],
+)
+def test_number_words_units_and_negation(claim, source, ok):
+    assert heuristic_support(claim, [source], 0.5)[0] is ok
+
+
+def test_citation_span_points_into_the_passage():
+    text = "Intro line.\nHotels cost 180 EUR in most cities and\n250 EUR in Zurich. Book early."
+    chunk = _chunk(text).model_copy(update={"lines": [7, 8, 9]})
+    c = cite(1, "Hotels cost 250 EUR in Zurich.", chunk)
+    assert " ".join(text[c.start : c.end].split()) == c.quote
+    assert c.quote == "Hotels cost 180 EUR in most cities and 250 EUR in Zurich."
+    assert c.lines == (8, 9)
+    assert cite(1, "Book early.", _chunk(text)).lines is None  # no line data, as in a PDF
+
+
+@pytest.mark.parametrize("marker", ["", " [3]", " [9]"])
+def test_missing_or_wrong_citation_is_repaired(marker):
+    v = verify(f"Full-time employees receive 28 days of paid time off{marker}.")
+    claim = v.claims[0]
+    assert claim.supported and claim.repaired and claim.citations == [1]
+    assert render_verified(v) == "Full-time employees receive 28 days of paid time off [1]."
+    assert [c.n for c in v.citations] == [1]
+
+
+def test_repair_needs_the_facts_to_match():
+    for bad in [
+        "Full-time employees receive 30 days of paid time off.",
+        "Full-time employees receive 28 weeks of paid time off.",
+        "Employees can sell unused days back to the company.",
+        "Yes.",
+    ]:
+        v = verify(bad)
+        assert not v.claims[0].supported and v.citations == [], bad

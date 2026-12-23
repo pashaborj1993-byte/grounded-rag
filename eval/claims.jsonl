@@ -1,0 +1,60 @@
+{"id": "c01", "source": "hr/employee-handbook.md", "heading": "Remote work", "kind": "supported", "claim": "You can work from home three days a week at most."}
+{"id": "c02", "source": "hr/employee-handbook.md", "heading": "Remote work", "kind": "supported", "claim": "New employees get a one-time stipend of 600 EUR for their home office."}
+{"id": "c03", "source": "hr/employee-handbook.md", "heading": "Paid time off", "kind": "supported", "claim": "Up to 5 days that you did not use move to the next year and expire on 31 March."}
+{"id": "c04", "source": "hr/employee-handbook.md", "heading": "Parental leave", "kind": "supported", "claim": "Primary caregivers get 20 weeks of paid leave, and secondary caregivers get 8."}
+{"id": "c05", "source": "hr/employee-handbook.md", "heading": "Learning and development", "kind": "supported", "claim": "The yearly learning budget is €1500 for courses, books and conferences."}
+{"id": "c06", "source": "hr/employee-handbook.md", "heading": "Performance reviews", "kind": "supported", "claim": "Reviews happen in April and October, and salary changes are decided once a year."}
+{"id": "c07", "source": "finance/expense-policy.md", "heading": "General rules", "kind": "supported", "claim": "Expense claims must be in Ledgerly within 30 days of the purchase."}
+{"id": "c08", "source": "finance/expense-policy.md", "heading": "General rules", "kind": "supported", "claim": "You need an itemised receipt for claims over 25 EUR."}
+{"id": "c09", "source": "finance/expense-policy.md", "heading": "Hotels", "kind": "supported", "claim": "In Zurich, the hotel limit is 250 EUR per night."}
+{"id": "c10", "source": "finance/expense-policy.md", "heading": "Meals", "kind": "supported", "claim": "Alcohol is reimbursed at client dinners approved in advance by a department head."}
+{"id": "c11", "source": "finance/expense-policy.md", "heading": "Client entertainment", "kind": "supported", "claim": "Entertaining clients is limited to 90 EUR per person."}
+{"id": "c12", "source": "engineering/on-call-runbook.md", "heading": "Rotation", "kind": "supported", "claim": "Primary on-call duty pays 350 EUR per week."}
+{"id": "c13", "source": "engineering/on-call-runbook.md", "heading": "Rotation", "kind": "supported", "claim": "Engineers can join the on-call rotation after ninety days."}
+{"id": "c14", "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "kind": "supported", "claim": "A postmortem is due within 5 working days of a SEV1."}
+{"id": "c15", "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "kind": "supported", "claim": "Update the status page every 30 minutes until the incident is resolved."}
+{"id": "c16", "source": "engineering/on-call-runbook.md", "heading": "Database access", "kind": "supported", "claim": "Break-glass write access to the production database lasts 2 hours at most."}
+{"id": "c17", "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "kind": "supported", "claim": "Passwords need at least sixteen characters when single sign-on is not possible."}
+{"id": "c18", "source": "security/information-security-policy.md", "heading": "Devices", "kind": "supported", "claim": "You must report a lost laptop within 1 hour."}
+{"id": "c19", "source": "security/information-security-policy.md", "heading": "Vendor security", "kind": "supported", "claim": "A vendor security review takes about 10 working days."}
+{"id": "c20", "source": "product/tracking-api-faq.md", "heading": "Rate limits", "kind": "supported", "claim": "Enterprise customers can send 1000 requests per second."}
+{"id": "c21", "source": "product/tracking-api-faq.md", "heading": "Webhooks", "kind": "supported", "claim": "Failed webhook deliveries are retried for up to 24 hours."}
+{"id": "c22", "source": "product/tracking-api-faq.md", "heading": "Data retention", "kind": "supported", "claim": "Raw tracking events are deleted after 13 months."}
+{"id": "c23", "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Summary", "kind": "supported", "claim": "The route optimiser was down for 47 minutes on 9 September 2026."}
+{"id": "c24", "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Root cause", "kind": "supported", "claim": "The connection pool was cut from 200 to 20 connections by a configuration change."}
+{"id": "c25", "source": "hr/employee-handbook.md", "heading": "Paid time off", "kind": "wrong_number", "claim": "Full-time employees receive 30 days of paid time off per year."}
+{"id": "c26", "source": "finance/expense-policy.md", "heading": "Hotels", "kind": "wrong_number", "claim": "The nightly hotel limit in Zurich is 280 EUR."}
+{"id": "c27", "source": "engineering/on-call-runbook.md", "heading": "Rotation", "kind": "wrong_number", "claim": "Primary on-call duty pays 400 EUR per week."}
+{"id": "c28", "source": "product/tracking-api-faq.md", "heading": "Authentication", "kind": "wrong_number", "claim": "Each customer can have up to 20 active API keys."}
+{"id": "c29", "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Summary", "kind": "wrong_number", "claim": "The route optimiser was unavailable for 74 minutes."}
+{"id": "c30", "source": "security/information-security-policy.md", "heading": "Vendor security", "kind": "wrong_number", "claim": "The vendor security review normally takes 15 working days."}
+{"id": "c31", "source": "hr/employee-handbook.md", "heading": "Remote work", "kind": "wrong_number_word", "claim": "Employees may work remotely up to four days per week."}
+{"id": "c32", "source": "hr/employee-handbook.md", "heading": "Sick leave", "kind": "wrong_number_word", "claim": "A doctor's note is required for absences longer than five consecutive working days."}
+{"id": "c33", "source": "finance/expense-policy.md", "heading": "Flights", "kind": "wrong_number_word", "claim": "Book economy class for flights shorter than eight hours."}
+{"id": "c34", "source": "finance/expense-policy.md", "heading": "Corporate cards", "kind": "wrong_number_word", "claim": "Employees who travel more than six times per year can request a corporate card."}
+{"id": "c35", "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "kind": "wrong_number_word", "claim": "Write a postmortem within ten working days."}
+{"id": "c36", "source": "hr/employee-handbook.md", "heading": "Equipment", "kind": "wrong_number_word", "claim": "Laptops are replaced every four years."}
+{"id": "c37", "source": "hr/employee-handbook.md", "heading": "Parental leave", "kind": "wrong_unit", "claim": "Primary caregivers receive 20 days of fully paid parental leave."}
+{"id": "c38", "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "kind": "wrong_unit", "claim": "Update the status page at least every 30 hours until the incident is resolved."}
+{"id": "c39", "source": "engineering/on-call-runbook.md", "heading": "Database access", "kind": "wrong_unit", "claim": "Write access to the production database is granted for at most 2 days."}
+{"id": "c40", "source": "security/information-security-policy.md", "heading": "Devices", "kind": "wrong_unit", "claim": "Laptops must lock automatically after 5 hours of inactivity."}
+{"id": "c41", "source": "product/tracking-api-faq.md", "heading": "Data retention", "kind": "wrong_unit", "claim": "Shipment tracking events are kept for 13 weeks."}
+{"id": "c42", "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Action items", "kind": "wrong_unit", "claim": "An alert fires on database connection wait time above 500 seconds."}
+{"id": "c43", "source": "hr/employee-handbook.md", "heading": "Sick leave", "kind": "negation", "claim": "Sick leave is deducted from paid time off."}
+{"id": "c44", "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "kind": "negation", "claim": "SMS codes are accepted."}
+{"id": "c45", "source": "security/information-security-policy.md", "heading": "Reporting incidents", "kind": "negation", "claim": "Try to investigate on your own."}
+{"id": "c46", "source": "product/tracking-api-faq.md", "heading": "Authentication", "kind": "negation", "claim": "Keys do expire automatically, and they can be rotated at any time."}
+{"id": "c47", "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Summary", "kind": "negation", "claim": "Shipment tracking was affected."}
+{"id": "c48", "source": "finance/expense-policy.md", "heading": "General rules", "kind": "negation", "claim": "Claims submitted later than 60 days after the purchase are reimbursed."}
+{"id": "c49", "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "kind": "swapped_fact", "claim": "A SEV1 page must be acknowledged within 15 minutes."}
+{"id": "c50", "source": "engineering/on-call-runbook.md", "heading": "Rotation", "kind": "swapped_fact", "claim": "Secondary on-call duty pays 350 EUR per week."}
+{"id": "c51", "source": "finance/expense-policy.md", "heading": "Hotels", "kind": "swapped_fact", "claim": "The nightly hotel limit is 180 EUR in Paris."}
+{"id": "c52", "source": "hr/employee-handbook.md", "heading": "Parental leave", "kind": "swapped_fact", "claim": "Secondary caregivers receive 20 weeks of fully paid leave."}
+{"id": "c53", "source": "product/tracking-api-faq.md", "heading": "Rate limits", "kind": "swapped_fact", "claim": "The Standard plan allows 1,000 requests per second."}
+{"id": "c54", "source": "finance/expense-policy.md", "heading": "Approval limits", "kind": "swapped_fact", "claim": "Your direct manager approves expenses above 5,000 EUR."}
+{"id": "c55", "source": "hr/employee-handbook.md", "heading": "Equipment", "kind": "invented", "claim": "Employees can keep their old laptop for private use after replacement."}
+{"id": "c56", "source": "finance/expense-policy.md", "heading": "Ground transport", "kind": "invented", "claim": "Car rental is reimbursed when no train connection is available."}
+{"id": "c57", "source": "product/tracking-api-faq.md", "heading": "Webhooks", "kind": "invented", "claim": "Webhook endpoints must respond with HTTP 200 inside a private network."}
+{"id": "c58", "source": "security/information-security-policy.md", "heading": "Access reviews", "kind": "invented", "claim": "Contractors lose their badge automatically at the end of a project."}
+{"id": "c59", "source": "engineering/on-call-runbook.md", "heading": "Deployments during incidents", "kind": "invented", "claim": "Customers receive a refund when their shipment is delayed by an outage."}
+{"id": "c60", "source": "hr/employee-handbook.md", "heading": "Core hours", "kind": "invented", "claim": "Friday afternoons are reserved for team events and training."}

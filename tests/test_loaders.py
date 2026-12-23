@@ -1,13 +1,15 @@
 import pytest
 
+from grounded_rag.ingest.chunker import ChunkerConfig, chunk_document
 from grounded_rag.ingest.loaders import (
     UnsupportedFileType,
     load_bytes,
+    load_path,
     make_doc_id,
     parse_html,
     parse_markdown,
 )
-from tests.conftest import make_pdf
+from tests.conftest import SAMPLE_DOCS, make_pdf
 
 
 def test_markdown_heading_paths():
@@ -59,3 +61,32 @@ def test_unsupported_type():
 
 def test_doc_id_is_stable():
     assert make_doc_id("a/b.md") == make_doc_id("a/b.md") != make_doc_id("a/c.md")
+
+
+def test_every_chunk_line_maps_to_its_source_line():
+    cfgs = [ChunkerConfig(), ChunkerConfig(max_tokens=40, overlap_tokens=12, min_tokens=10)]
+    checked = 0
+    for path in SAMPLE_DOCS.rglob("*.*"):
+        original = path.read_text().split("\n")
+        for cfg in cfgs:
+            for chunk in chunk_document(load_path(path), cfg):
+                lines = chunk.text.split("\n")
+                assert len(lines) == len(chunk.lines)
+                for line, n in zip(lines, chunk.lines, strict=True):
+                    if n and line:
+                        text = line if path.suffix == ".md" else line.removeprefix("- ")
+                        assert text.strip() in original[n - 1]
+                        checked += 1
+    assert checked > 200
+
+
+def test_line_numbers_with_windows_line_endings():
+    doc = load_bytes(b"# T\r\n\r\nfirst\r\n\r\n## H\r\nsecond\r\n", "a.md")
+    assert [(s.text, s.lines) for s in doc.sections] == [("first", [3]), ("second", [6])]
+
+
+def test_html_blocks_keep_inline_text_and_lines():
+    page = "<body>\n<p>One <b>two</b><br>three\nfour</p>\n<ul>\n<li>five</li>\n</ul></body>"
+    sec = load_bytes(page.encode(), "a.html").sections[0]
+    assert sec.text == "One two three\nfour\n\n- five"
+    assert sec.lines == [2, 3, 0, 5]

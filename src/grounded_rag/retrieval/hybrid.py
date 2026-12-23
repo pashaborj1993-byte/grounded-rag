@@ -19,7 +19,7 @@ from grounded_rag.embeddings import Embedder
 from grounded_rag.models import Chunk
 from grounded_rag.retrieval.bm25 import BM25Encoder
 from grounded_rag.retrieval.rerank import Reranker
-from grounded_rag.store.qdrant_store import ChunkStore
+from grounded_rag.store import VectorStore
 
 
 @dataclass
@@ -51,7 +51,7 @@ def rrf_fuse(rankings: dict[str, list[str]], k: int = 60) -> dict[str, float]:
 class HybridRetriever:
     def __init__(
         self,
-        store: ChunkStore,
+        store: VectorStore,
         embedder: Embedder,
         bm25: BM25Encoder,
         reranker: Reranker | None,
@@ -78,7 +78,10 @@ class HybridRetriever:
         mode: str = "hybrid",
         rerank: bool = True,
         sources: list[str] | None = None,
+        score_top: bool = False,
     ) -> RetrievalResult:
+        """``score_top``: when the adaptive rule skips the reranker, still score the single
+        best passage, so the caller can tell a confident match from the best of a bad lot."""
         t: dict[str, float] = {}
         t0 = time.perf_counter()
 
@@ -133,6 +136,10 @@ class HybridRetriever:
                 h.score = s
             hits = sorted(pool, key=lambda h: h.score, reverse=True)
             t["rerank"] = (time.perf_counter() - t3) * 1000
+        elif score_top and self.reranker is not None and hits:
+            t3 = time.perf_counter()
+            hits[0].rerank_score = self.reranker.score(query, [hits[0].chunk.context_text])[0]
+            t["relevance"] = (time.perf_counter() - t3) * 1000
 
         t["total"] = (time.perf_counter() - t0) * 1000
         return RetrievalResult(

@@ -15,13 +15,10 @@ from qdrant_client import QdrantClient, models
 from grounded_rag.config import Settings
 from grounded_rag.models import Chunk
 from grounded_rag.retrieval.bm25 import SparseVec
+from grounded_rag.store.errors import SchemaMismatch
 
 DENSE = "dense"
 SPARSE = "bm25"
-
-
-class SchemaMismatch(RuntimeError):
-    pass
 
 
 def _point_id(chunk_id: str) -> str:
@@ -221,6 +218,9 @@ class ChunkStore:
             if offset is None:
                 break
         return sorted(docs.values(), key=lambda d: d["source"])
+
+    def close(self) -> None:
+        self.client.close()
 
     def ping(self) -> bool:
         try:
