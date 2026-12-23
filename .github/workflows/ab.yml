@@ -1,0 +1,24 @@
+name: Temporary A/B load test
+on:
+  pull_request:
+    paths: [.github/workflows/ab.yml]
+jobs:
+  ab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install locust && lscpu | head -20
+      - run: |
+          git worktree add ../base origin/main
+          for d in "$PWD" "$PWD/../base" "$PWD"; do
+            cd "$d"
+            docker compose -p ab up -d --build --wait >/dev/null 2>&1
+            docker compose -p ab run --rm ingest >/dev/null 2>&1
+            docker compose -p ab exec -T api pip freeze | grep -iE "onnx|fastembed|qdrant|numpy"
+            loadtest/run.sh http://localhost:8000 40 10 50 >/dev/null 2>&1
+            echo "=== $d"; cat loadtest/results/summary.md
+            docker compose -p ab down -v >/dev/null 2>&1
+          done
