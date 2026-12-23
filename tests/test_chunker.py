@@ -52,7 +52,7 @@ def test_tiny_sections_are_merged_with_heading_kept():
     md = "# T\n\n## Short\nTwo words.\n\n## Long\n" + "Real content here. " * 20
     chunks = chunk_document(parse_markdown(md, "x.md"), ChunkerConfig(350, 50, 30))
     assert len(chunks) == 1
-    assert chunks[0].text.startswith("Short: Two words.")
+    assert chunks[0].text.startswith("Short:\n\nTwo words.")
 
 
 def test_context_text_includes_breadcrumb():

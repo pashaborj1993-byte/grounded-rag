@@ -3,6 +3,8 @@
     grounded-rag-eval                       # real models (needs model download)
     grounded-rag-eval --offline             # hashing embedder + lexical reranker + extractive
     grounded-rag-eval --offline --gate      # fail (exit 1) if scores drop below thresholds
+    grounded-rag-eval --offline --store chroma      # same questions, another vector store
+    RAG_LLM_PROVIDER=ollama grounded-rag-eval --answers-only      # a real model answers
 
 Everything runs in-process against an in-memory Qdrant, so it needs no running services.
 """
@@ -11,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import html
 import json
+import os
+import platform
 import re
 import sys
 import time
@@ -23,18 +28,24 @@ import httpx
 from grounded_rag.config import Settings
 from grounded_rag.embeddings import build_embedder
 from grounded_rag.generation.answer import Answerer
-from grounded_rag.generation.citations import CitationVerifier
+from grounded_rag.generation.citations import (
+    Citation,
+    CitationVerifier,
+    heuristic_support,
+    normalise_numbers,
+)
 from grounded_rag.generation.llm import build_llm
-from grounded_rag.ingest.chunker import ChunkerConfig
+from grounded_rag.ingest.chunker import ChunkerConfig, chunk_document
 from grounded_rag.ingest.loaders import SUPPORTED_SUFFIXES, load_path
 from grounded_rag.ingest.pipeline import Ingestor
 from grounded_rag.retrieval.bm25 import BM25Encoder
 from grounded_rag.retrieval.hybrid import HybridRetriever
 from grounded_rag.retrieval.rerank import build_reranker
-from grounded_rag.store.qdrant_store import ChunkStore
+from grounded_rag.store import build_store
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_QUESTIONS = ROOT / "eval" / "questions.jsonl"
+DEFAULT_CLAIMS = ROOT / "eval" / "claims.jsonl"
 DEFAULT_DOCS = ROOT / "sample_docs"
 
 # Minimum scores for --gate. CI runs the offline configuration on every push, so these
@@ -45,7 +56,15 @@ GATES = {
     "answer.correct": 0.85,
     "answer.raw_faithfulness": 0.95,
     "answer.citation_accuracy": 0.90,
-    "answer.abstain_unanswerable": 0.45,
+    "answer.span_accuracy": 1.0,
+    "answer.abstain_off_topic": 1.0,
+    "answer.abstain_near_miss": 0.30,
+    "claims.supported": 1.0,
+    "claims.wrong_number": 1.0,
+    "claims.wrong_number_word": 1.0,
+    "claims.wrong_unit": 1.0,
+    "claims.negation": 0.8,
+    "claims.invented": 1.0,
 }
 
 # (name, mode, rerank, rerank_candidates, skip rerank when dense and BM25 agree)
@@ -67,6 +86,10 @@ class Question:
     source: str | None = None
     heading: str | None = None
     must_include: list[str] | None = None
+    # Unanswerable only: "near_miss" asks about a covered topic, "off_topic" does not.
+    kind: str | None = None
+    # RAG_MIN_RELEVANCE is chosen on "dev" and reported on "test".
+    split: str = "test"
 
 
 def load_questions(path: Path) -> list[Question]:
@@ -74,13 +97,26 @@ def load_questions(path: Path) -> list[Question]:
 
 
 def _norm(text: str) -> str:
-    text = text.lower().replace("’", "'")
-    return re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    return normalise_numbers(text.lower().replace("’", "'"))
 
 
 def contains_all(answer: str, needles: list[str]) -> bool:
     a = _norm(answer)
-    return all(_norm(n) in a for n in needles)
+    # Whole numbers only: "5" must not match inside "15" or "500".
+    return all(re.search(rf"(?<!\w){re.escape(_norm(n))}(?!\d)", a) for n in needles)
+
+
+def quote_is_at_cited_lines(c: Citation, docs: Path) -> bool:
+    """Open the original file and check that the cited lines really contain the quote."""
+    if c.lines is None:
+        return False
+    first, last = c.lines
+    path = docs / c.chunk.source
+    text = " ".join(path.read_text(encoding="utf-8").split("\n")[first - 1 : last])
+    if path.suffix.lower() in {".html", ".htm"}:
+        text = html.unescape(re.sub(r"<[^>]*>", " ", text))
+    quote = c.quote.removeprefix("- ")
+    return "".join(quote.split()) in "".join(text.split())
 
 
 def _is_relevant(chunk, q: Question) -> bool:
@@ -100,7 +136,7 @@ def _pct(values: list[float], p: float) -> float:
 
 def build_pipeline(settings: Settings, docs: Path, http: httpx.AsyncClient):
     embedder = build_embedder(settings)
-    store = ChunkStore.from_settings(settings, embedder.dim)
+    store = build_store(settings, embedder.dim)
     bm25 = BM25Encoder(avg_doc_len=settings.bm25_avg_doc_len)
     ingestor = Ingestor(
         store,
@@ -109,6 +145,7 @@ def build_pipeline(settings: Settings, docs: Path, http: httpx.AsyncClient):
             settings.chunk_max_tokens, settings.chunk_overlap_tokens, settings.chunk_min_tokens
         ),
         bm25,
+        settings.redact_pii,
     )
     n_chunks = 0
     for p in sorted(x for x in docs.rglob("*") if x.suffix.lower() in SUPPORTED_SUFFIXES):
@@ -134,6 +171,31 @@ def build_pipeline(settings: Settings, docs: Path, http: httpx.AsyncClient):
         max_tokens=settings.llm_max_tokens,
     )
     return retriever, answerer, n_chunks
+
+
+def eval_claims(settings: Settings, claims_path: Path, docs: Path) -> dict:
+    """Feed the citation checker claims whose verdict is known. True claims are reworded,
+    false ones are broken in one specific way each, so the misses are visible by kind."""
+    cfg = ChunkerConfig(
+        settings.chunk_max_tokens, settings.chunk_overlap_tokens, settings.chunk_min_tokens
+    )
+    chunks: dict[str, list] = {}
+    out: dict[str, dict] = {}
+    for line in claims_path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        source, kind = row["source"], row["kind"]
+        if source not in chunks:
+            chunks[source] = chunk_document(load_path(docs / source, docs), cfg)
+        target = Question("", "", True, source=source, heading=row["heading"])
+        passages = [c.text for c in chunks[source] if _is_relevant(c, target)]
+        accepted = heuristic_support(row["claim"], passages, settings.support_threshold)[0]
+        k = out.setdefault(kind, {"claims": 0, "right": 0, "wrong": []})
+        k["claims"] += 1
+        if accepted == (kind == "supported"):
+            k["right"] += 1
+        else:
+            k["wrong"].append(row["id"])
+    return out
 
 
 def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dict:
@@ -174,24 +236,38 @@ def eval_retrieval(retriever: HybridRetriever, questions: list[Question]) -> dic
     return out
 
 
-async def eval_answers(answerer: Answerer, questions: list[Question]) -> tuple[dict, list]:
+async def eval_answers(
+    answerer: Answerer, questions: list[Question], docs: Path
+) -> tuple[dict, list]:
     rows = []
     for q in questions:
         r = await answerer.answer(q.question)
         claims = r.verification.claims
+        cited = r.verification.citations
+        lines_ok = [quote_is_at_cited_lines(c, docs) for c in cited]
         rows.append(
             {
                 "id": q.id,
                 "question": q.question,
                 "answerable": q.answerable,
+                "kind": q.kind,
+                "split": q.split,
+                "abstain_reason": r.abstain_reason,
+                "raw_answer": r.raw_answer,
+                "citations": [
+                    {"source": c.chunk.source, "lines": c.lines, "quote": c.quote} for c in cited
+                ],
+                "spans": len(lines_ok),
+                "spans_ok": sum(lines_ok),
+                "quote_has_fact": contains_all(
+                    " ".join(c.quote for c in cited), q.must_include or []
+                ),
                 "answer": r.answer,
                 "abstained": r.abstained,
                 "correct": q.answerable
                 and not r.abstained
                 and contains_all(r.answer, q.must_include or []),
-                "cites_expected_source": any(
-                    c.chunk.source == q.source for c in r.verification.citations
-                ),
+                "cites_expected_source": any(c.chunk.source == q.source for c in cited),
                 "supported_claims": sum(c.supported for c in claims),
                 "claims": len(claims),
                 "dropped_claims": sum(not c.supported for c in claims),
@@ -222,12 +298,32 @@ async def eval_answers(answerer: Answerer, questions: list[Question]) -> tuple[d
             / max(1, sum(not x["abstained"] for x in ans)),
             3,
         ),
-        "abstain_unanswerable": round(sum(x["abstained"] for x in unans) / max(1, len(unans)), 3),
+        # Citations whose quote is found at the cited lines of the original file.
+        "span_accuracy": round(
+            sum(x["spans_ok"] for x in rows) / max(1, sum(x["spans"] for x in rows)), 3
+        ),
+        "spans": sum(x["spans"] for x in rows),
+        # Answered questions where the quotes alone already contain the expected fact.
+        "quote_has_fact": round(
+            sum(x["quote_has_fact"] for x in ans if not x["abstained"])
+            / max(1, sum(not x["abstained"] for x in ans)),
+            3,
+        ),
+        "abstain_unanswerable": _rate(unans),
+        "abstain_off_topic": _rate([x for x in unans if x["kind"] == "off_topic"]),
+        "abstain_near_miss": _rate([x for x in unans if x["kind"] == "near_miss"]),
+        # The half of the questions that was not used to choose RAG_MIN_RELEVANCE.
+        "abstain_unanswerable_test": _rate([x for x in unans if x["split"] == "test"]),
+        "false_abstain_test": _rate([x for x in ans if x["split"] == "test"]),
         "false_abstain": round(sum(x["abstained"] for x in ans) / len(ans), 3),
         "p50_ms": round(_pct(lat, 50), 1),
         "p95_ms": round(_pct(lat, 95), 1),
     }
     return summary, rows
+
+
+def _rate(rows: list[dict]) -> float:
+    return round(sum(x["abstained"] for x in rows) / max(1, len(rows)), 3)
 
 
 def to_markdown(report: dict) -> str:
@@ -238,11 +334,14 @@ def to_markdown(report: dict) -> str:
         f"{report['questions'] - report['answerable']} not covered by the documents), "
         f"{report['chunks']} chunks.",
         "",
-        "**Retrieval** (a hit = right document and section)",
-        "",
-        "| Stage | Recall@1 | Recall@5 | MRR | Reranked | p50 ms | p95 ms |",
-        "|---|---|---|---|---|---|---|",
     ]
+    if report["retrieval"]:
+        lines += [
+            "**Retrieval** (a hit = right document and section)",
+            "",
+            "| Stage | Recall@1 | Recall@5 | MRR | Reranked | p50 ms | p95 ms |",
+            "|---|---|---|---|---|---|---|",
+        ]
     for name, m in report["retrieval"].items():
         lines.append(
             f"| {name} | {m['recall@1']:.2f} | {m['recall@5']:.2f} | {m['mrr']:.2f} "
@@ -258,8 +357,14 @@ def to_markdown(report: dict) -> str:
         f"| Correct (contains the expected facts) | {a['correct']:.2f} |",
         f"| Claims supported by their citations, before filtering | {a['raw_faithfulness']:.2f} |",
         f"| Cites the right document | {a['citation_accuracy']:.2f} |",
-        f"| Says \"I don't know\" when the docs don't cover it | {a['abstain_unanswerable']:.2f} |",
-        f'| Says "I don\'t know" when the docs do cover it | {a["false_abstain"]:.2f} |',
+        f"| Quote found at the cited lines of the original file ({a['spans']} citations) "
+        f"| {a['span_accuracy']:.2f} |",
+        f"| The quotes alone contain the expected facts | {a['quote_has_fact']:.2f} |",
+        f"| Refuses: question off topic | {a['abstain_off_topic']:.2f} |",
+        f"| Refuses: topic covered, fact missing | {a['abstain_near_miss']:.2f} |",
+        f"| Refuses although the documents have the answer | {a['false_abstain']:.2f} |",
+        f"| Refuses uncovered questions, held-out half | {a['abstain_unanswerable_test']:.2f} |",
+        f"| Refuses covered questions, held-out half | {a['false_abstain_test']:.2f} |",
         f"| Latency p50 / p95 (ms) | {a['p50_ms']} / {a['p95_ms']} |",
     ]
     if a.get("relevance_unanswerable_max") is not None:
@@ -269,11 +374,20 @@ def to_markdown(report: dict) -> str:
             f"{a['relevance_answerable_p10']}, highest for uncovered questions "
             f"{a['relevance_unanswerable_max']} (calibrates `RAG_MIN_RELEVANCE`).",
         ]
+    lines += [
+        "",
+        "**Citation checker** (claims with a known verdict)",
+        "",
+        "| Claim | Judged correctly |",
+        "|---|---|",
+    ]
+    lines += [f"| {k} | {v['right']} / {v['claims']} |" for k, v in report["claims"].items()]
     return "\n".join(lines)
 
 
 def flatten(report: dict) -> dict[str, float]:
     flat = {f"answer.{k}": v for k, v in report["answer"].items()}
+    flat |= {f"claims.{k}": v["right"] / v["claims"] for k, v in report["claims"].items()}
     for name, m in report["retrieval"].items():
         for k, v in m.items():
             if isinstance(v, int | float) and not isinstance(v, bool):
@@ -281,23 +395,30 @@ def flatten(report: dict) -> dict[str, float]:
     return flat
 
 
-async def run(settings: Settings, questions_path: Path, docs: Path) -> tuple[dict, list]:
+async def run(
+    settings: Settings, questions_path: Path, docs: Path, answers_only: bool = False
+) -> tuple[dict, list]:
     questions = load_questions(questions_path)
     async with httpx.AsyncClient(timeout=settings.llm_timeout_s) as http:
         t0 = time.perf_counter()
         retriever, answerer, n_chunks = build_pipeline(settings, docs, http)
-        retrieval = eval_retrieval(retriever, questions)
-        answer, rows = await eval_answers(answerer, questions)
+        retrieval = {} if answers_only else eval_retrieval(retriever, questions)
+        answer, rows = await eval_answers(answerer, questions, docs)
     emb = settings.embedding_model if settings.embedder == "fastembed" else "hashing"
     rr = settings.reranker_model if settings.reranker == "cross-encoder" else settings.reranker
-    config = f"embedder={emb}, reranker={rr}, llm={answerer.llm.name}"
+    config = f"store={settings.store}, embedder={emb}, reranker={rr}, llm={answerer.llm.name}"
     report = {
         "config": config,
+        "min_relevance": settings.min_relevance,
+        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "machine": f"{platform.system()} {platform.machine()}, {os.cpu_count()} CPUs, "
+        f"Python {platform.python_version()}",
         "questions": len(questions),
         "answerable": sum(q.answerable for q in questions),
         "chunks": n_chunks,
         "retrieval": retrieval,
         "answer": answer,
+        "claims": eval_claims(settings, DEFAULT_CLAIMS, docs) if docs == DEFAULT_DOCS else {},
         "seconds": round(time.perf_counter() - t0, 1),
     }
     return report, rows
@@ -308,16 +429,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     ap.add_argument("--docs", type=Path, default=DEFAULT_DOCS)
     ap.add_argument("--offline", action="store_true", help="no model downloads, no LLM")
+    ap.add_argument("--store", choices=["qdrant", "chroma"], default="qdrant")
+    ap.add_argument("--answers-only", action="store_true", help="skip the retrieval table")
     ap.add_argument("--gate", action="store_true", help="exit 1 if a score is below its gate")
     ap.add_argument("--out", type=Path, help="write report.json and answers.jsonl here")
     args = ap.parse_args(argv)
 
-    overrides = {"qdrant_path": ":memory:", "qdrant_url": None}
+    overrides = {
+        "store": args.store,
+        "qdrant_path": ":memory:",
+        "qdrant_url": None,
+        "chroma_path": ":memory:",
+    }
     if args.offline:
         overrides |= {"embedder": "hashing", "reranker": "lexical", "llm_provider": "extractive"}
     settings = Settings(**overrides)
 
-    report, rows = asyncio.run(run(settings, args.questions, args.docs))
+    report, rows = asyncio.run(run(settings, args.questions, args.docs, args.answers_only))
     print(to_markdown(report))
 
     if args.out:

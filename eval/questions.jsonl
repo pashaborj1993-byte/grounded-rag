@@ -1,68 +1,100 @@
-{"id": "q01", "question": "What are the core collaboration hours?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Core hours", "must_include": ["10:00", "15:00"]}
-{"id": "q02", "question": "How many days a week can I work from home?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["three days"]}
-{"id": "q03", "question": "I want to work from another country for six weeks. What do I need to do?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["People Operations"]}
-{"id": "q04", "question": "How much is the home office stipend for new hires?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["600 EUR"]}
-{"id": "q05", "question": "How many vacation days do full-time staff get each year?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["28 days"]}
-{"id": "q06", "question": "How many unused vacation days can roll over to next year?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["5"]}
-{"id": "q07", "question": "When do carried-over days expire?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["31 March"]}
-{"id": "q08", "question": "When do I need a doctor's note for being sick?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Sick leave", "must_include": ["three"]}
-{"id": "q09", "question": "How long is parental leave for the primary caregiver?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Parental leave", "must_include": ["20 weeks"]}
-{"id": "q10", "question": "How much paid leave does a secondary caregiver get?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Parental leave", "must_include": ["8 weeks"]}
-{"id": "q11", "question": "What is my yearly budget for courses and conferences?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Learning and development", "must_include": ["1,500 EUR"]}
-{"id": "q12", "question": "Does conference travel come out of the travel budget?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Learning and development", "must_include": ["learning budget"]}
-{"id": "q13", "question": "In which months are performance reviews held?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Performance reviews", "must_include": ["April", "October"]}
-{"id": "q14", "question": "How often are salaries adjusted?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Performance reviews", "must_include": ["once a year"]}
-{"id": "q15", "question": "Which laptops can new employees choose from?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Equipment", "must_include": ["MacBook Pro", "ThinkPad"]}
-{"id": "q16", "question": "How often are laptops replaced?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Equipment", "must_include": ["three years"]}
-{"id": "q17", "question": "Within how many days must I submit an expense claim?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["30 days"]}
-{"id": "q18", "question": "Above what amount does an expense need an itemised receipt?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["25 EUR"]}
-{"id": "q19", "question": "Who approves an expense of 2,000 EUR?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Approval limits", "must_include": ["department head"]}
-{"id": "q20", "question": "Who must approve purchases above 5,000 EUR?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Approval limits", "must_include": ["CFO"]}
-{"id": "q21", "question": "Can I fly business class?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Flights", "must_include": ["CFO"]}
-{"id": "q22", "question": "When is premium economy allowed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Flights", "must_include": ["six hours"]}
-{"id": "q23", "question": "What is the nightly hotel limit in Zurich?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Hotels", "must_include": ["250 EUR"]}
-{"id": "q24", "question": "What is the hotel cap in most cities?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Hotels", "must_include": ["180 EUR"]}
-{"id": "q25", "question": "What is the daily meal allowance on business trips?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Meals", "must_include": ["60 EUR"]}
-{"id": "q26", "question": "Is alcohol reimbursed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Meals", "must_include": ["client dinners"]}
-{"id": "q27", "question": "When are taxis reimbursed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Ground transport", "must_include": ["airports"]}
-{"id": "q28", "question": "Who can get a corporate card?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Corporate cards", "must_include": ["four times"]}
-{"id": "q29", "question": "What is the per-person limit for client entertainment?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Client entertainment", "must_include": ["90 EUR"]}
-{"id": "q30", "question": "What is the name of the expense tool?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["Ledgerly"]}
-{"id": "q31", "question": "How long does an on-call shift last?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["one week"]}
-{"id": "q32", "question": "How much is primary on-call duty paid per week?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["350 EUR"]}
-{"id": "q33", "question": "When can new engineers join the on-call rotation?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["90 days"]}
-{"id": "q34", "question": "How quickly must a SEV1 page be acknowledged?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["5 minutes"]}
-{"id": "q35", "question": "What is the acknowledgement window for SEV2?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["15 minutes"]}
-{"id": "q36", "question": "What happens if the primary on-call doesn't acknowledge a page?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["secondary"]}
-{"id": "q37", "question": "How often must the status page be updated during a SEV1?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "must_include": ["30 minutes"]}
-{"id": "q38", "question": "How soon after an incident is the postmortem due?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "must_include": ["five working days"]}
-{"id": "q39", "question": "Can we deploy during an active SEV2?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Deployments during incidents", "must_include": ["frozen"]}
-{"id": "q40", "question": "How long does break-glass database write access last?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Database access", "must_include": ["2 hours"]}
-{"id": "q41", "question": "Are SMS codes allowed for two-factor authentication?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "must_include": ["not accepted"]}
-{"id": "q42", "question": "What is the minimum password length for systems without SSO?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "must_include": ["16"]}
-{"id": "q43", "question": "After how long must a laptop auto-lock?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Devices", "must_include": ["5 minutes"]}
-{"id": "q44", "question": "How quickly must a lost laptop be reported?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Devices", "must_include": ["1 hour"]}
-{"id": "q45", "question": "Can I paste driver personal data into ChatGPT?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Data classification", "must_include": ["Restricted"]}
-{"id": "q46", "question": "How often are production access reviews done?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Access reviews", "must_include": ["quarter"]}
-{"id": "q47", "question": "How long does a vendor security review take?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Vendor security", "must_include": ["10 working days"]}
-{"id": "q48", "question": "Which HTTP header carries the API key?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["X-Helio-Key"]}
-{"id": "q49", "question": "How many active API keys can a customer have?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["10"]}
-{"id": "q50", "question": "When are unused API keys disabled?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["180 days"]}
-{"id": "q51", "question": "What is the rate limit on the Enterprise plan?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Rate limits", "must_include": ["1,000"]}
-{"id": "q52", "question": "What status code is returned when the rate limit is exceeded?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Rate limits", "must_include": ["429"]}
-{"id": "q53", "question": "For how long are failed webhook deliveries retried?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Webhooks", "must_include": ["24 hours"]}
-{"id": "q54", "question": "How are webhooks signed?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Webhooks", "must_include": ["HMAC-SHA256"]}
-{"id": "q55", "question": "How long are raw tracking events retained?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Data retention", "must_include": ["13 months"]}
-{"id": "q56", "question": "What uptime is promised to Enterprise customers?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Uptime", "must_include": ["99.95%"]}
-{"id": "q57", "question": "How long was the route optimiser down in September 2026?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Summary", "must_include": ["47 minutes"]}
-{"id": "q58", "question": "What caused the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Root cause", "must_include": ["connection pool"]}
-{"id": "q59", "question": "When was the configuration rolled back during the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Timeline", "must_include": ["14:41"]}
-{"id": "q60", "question": "What alert was added after the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Action items", "must_include": ["500 milliseconds"]}
-{"id": "u01", "question": "What is the company's stock price?", "answerable": false}
-{"id": "u02", "question": "Who is the CEO of Helio Freight?", "answerable": false}
-{"id": "u03", "question": "How many employees does Helio Freight have?", "answerable": false}
-{"id": "u04", "question": "What is the dental insurance coverage?", "answerable": false}
-{"id": "u05", "question": "Which programming language is the route optimiser written in?", "answerable": false}
-{"id": "u06", "question": "What is the office address in Berlin?", "answerable": false}
-{"id": "u07", "question": "How much does the Standard plan cost per month?", "answerable": false}
-{"id": "u08", "question": "What is the bonus structure for sales staff?", "answerable": false}
+{"id": "q01", "question": "What are the core collaboration hours?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Core hours", "must_include": ["10:00", "15:00"], "split": "dev"}
+{"id": "q02", "question": "How many days a week can I work from home?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["three days"], "split": "test"}
+{"id": "q03", "question": "I want to work from another country for six weeks. What do I need to do?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["People Operations"], "split": "dev"}
+{"id": "q04", "question": "How much is the home office stipend for new hires?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Remote work", "must_include": ["600 EUR"], "split": "test"}
+{"id": "q05", "question": "How many vacation days do full-time staff get each year?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["28 days"], "split": "dev"}
+{"id": "q06", "question": "How many unused vacation days can roll over to next year?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["5"], "split": "test"}
+{"id": "q07", "question": "When do carried-over days expire?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Paid time off", "must_include": ["31 March"], "split": "dev"}
+{"id": "q08", "question": "When do I need a doctor's note for being sick?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Sick leave", "must_include": ["three"], "split": "test"}
+{"id": "q09", "question": "How long is parental leave for the primary caregiver?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Parental leave", "must_include": ["20 weeks"], "split": "dev"}
+{"id": "q10", "question": "How much paid leave does a secondary caregiver get?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Parental leave", "must_include": ["8 weeks"], "split": "test"}
+{"id": "q11", "question": "What is my yearly budget for courses and conferences?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Learning and development", "must_include": ["1,500 EUR"], "split": "dev"}
+{"id": "q12", "question": "Does conference travel come out of the travel budget?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Learning and development", "must_include": ["learning budget"], "split": "test"}
+{"id": "q13", "question": "In which months are performance reviews held?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Performance reviews", "must_include": ["April", "October"], "split": "dev"}
+{"id": "q14", "question": "How often are salaries adjusted?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Performance reviews", "must_include": ["once a year"], "split": "test"}
+{"id": "q15", "question": "Which laptops can new employees choose from?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Equipment", "must_include": ["MacBook Pro", "ThinkPad"], "split": "dev"}
+{"id": "q16", "question": "How often are laptops replaced?", "answerable": true, "source": "hr/employee-handbook.md", "heading": "Equipment", "must_include": ["three years"], "split": "test"}
+{"id": "q17", "question": "Within how many days must I submit an expense claim?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["30 days"], "split": "dev"}
+{"id": "q18", "question": "Above what amount does an expense need an itemised receipt?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["25 EUR"], "split": "test"}
+{"id": "q19", "question": "Who approves an expense of 2,000 EUR?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Approval limits", "must_include": ["department head"], "split": "dev"}
+{"id": "q20", "question": "Who must approve purchases above 5,000 EUR?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Approval limits", "must_include": ["CFO"], "split": "test"}
+{"id": "q21", "question": "Can I fly business class?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Flights", "must_include": ["CFO"], "split": "dev"}
+{"id": "q22", "question": "When is premium economy allowed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Flights", "must_include": ["six hours"], "split": "test"}
+{"id": "q23", "question": "What is the nightly hotel limit in Zurich?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Hotels", "must_include": ["250 EUR"], "split": "dev"}
+{"id": "q24", "question": "What is the hotel cap in most cities?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Hotels", "must_include": ["180 EUR"], "split": "test"}
+{"id": "q25", "question": "What is the daily meal allowance on business trips?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Meals", "must_include": ["60 EUR"], "split": "dev"}
+{"id": "q26", "question": "Is alcohol reimbursed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Meals", "must_include": ["client dinners"], "split": "test"}
+{"id": "q27", "question": "When are taxis reimbursed?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Ground transport", "must_include": ["airports"], "split": "dev"}
+{"id": "q28", "question": "Who can get a corporate card?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Corporate cards", "must_include": ["four times"], "split": "test"}
+{"id": "q29", "question": "What is the per-person limit for client entertainment?", "answerable": true, "source": "finance/expense-policy.md", "heading": "Client entertainment", "must_include": ["90 EUR"], "split": "dev"}
+{"id": "q30", "question": "What is the name of the expense tool?", "answerable": true, "source": "finance/expense-policy.md", "heading": "General rules", "must_include": ["Ledgerly"], "split": "test"}
+{"id": "q31", "question": "How long does an on-call shift last?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["one week"], "split": "dev"}
+{"id": "q32", "question": "How much is primary on-call duty paid per week?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["350 EUR"], "split": "test"}
+{"id": "q33", "question": "When can new engineers join the on-call rotation?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Rotation", "must_include": ["90 days"], "split": "dev"}
+{"id": "q34", "question": "How quickly must a SEV1 page be acknowledged?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["5 minutes"], "split": "test"}
+{"id": "q35", "question": "What is the acknowledgement window for SEV2?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["15 minutes"], "split": "dev"}
+{"id": "q36", "question": "What happens if the primary on-call doesn't acknowledge a page?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Severity levels", "must_include": ["secondary"], "split": "test"}
+{"id": "q37", "question": "How often must the status page be updated during a SEV1?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "must_include": ["30 minutes"], "split": "dev"}
+{"id": "q38", "question": "How soon after an incident is the postmortem due?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "SEV1 procedure", "must_include": ["five working days"], "split": "test"}
+{"id": "q39", "question": "Can we deploy during an active SEV2?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Deployments during incidents", "must_include": ["frozen"], "split": "dev"}
+{"id": "q40", "question": "How long does break-glass database write access last?", "answerable": true, "source": "engineering/on-call-runbook.md", "heading": "Database access", "must_include": ["2 hours"], "split": "test"}
+{"id": "q41", "question": "Are SMS codes allowed for two-factor authentication?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "must_include": ["not accepted"], "split": "dev"}
+{"id": "q42", "question": "What is the minimum password length for systems without SSO?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Passwords and authentication", "must_include": ["16"], "split": "test"}
+{"id": "q43", "question": "After how long must a laptop auto-lock?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Devices", "must_include": ["5 minutes"], "split": "dev"}
+{"id": "q44", "question": "How quickly must a lost laptop be reported?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Devices", "must_include": ["1 hour"], "split": "test"}
+{"id": "q45", "question": "Can I paste driver personal data into ChatGPT?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Data classification", "must_include": ["Restricted"], "split": "dev"}
+{"id": "q46", "question": "How often are production access reviews done?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Access reviews", "must_include": ["quarter"], "split": "test"}
+{"id": "q47", "question": "How long does a vendor security review take?", "answerable": true, "source": "security/information-security-policy.md", "heading": "Vendor security", "must_include": ["10 working days"], "split": "dev"}
+{"id": "q48", "question": "Which HTTP header carries the API key?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["X-Helio-Key"], "split": "test"}
+{"id": "q49", "question": "How many active API keys can a customer have?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["10"], "split": "dev"}
+{"id": "q50", "question": "When are unused API keys disabled?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Authentication", "must_include": ["180 days"], "split": "test"}
+{"id": "q51", "question": "What is the rate limit on the Enterprise plan?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Rate limits", "must_include": ["1,000"], "split": "dev"}
+{"id": "q52", "question": "What status code is returned when the rate limit is exceeded?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Rate limits", "must_include": ["429"], "split": "test"}
+{"id": "q53", "question": "For how long are failed webhook deliveries retried?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Webhooks", "must_include": ["24 hours"], "split": "dev"}
+{"id": "q54", "question": "How are webhooks signed?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Webhooks", "must_include": ["HMAC-SHA256"], "split": "test"}
+{"id": "q55", "question": "How long are raw tracking events retained?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Data retention", "must_include": ["13 months"], "split": "dev"}
+{"id": "q56", "question": "What uptime is promised to Enterprise customers?", "answerable": true, "source": "product/tracking-api-faq.md", "heading": "Uptime", "must_include": ["99.95%"], "split": "test"}
+{"id": "q57", "question": "How long was the route optimiser down in September 2026?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Summary", "must_include": ["47 minutes"], "split": "dev"}
+{"id": "q58", "question": "What caused the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Root cause", "must_include": ["connection pool"], "split": "test"}
+{"id": "q59", "question": "When was the configuration rolled back during the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Timeline", "must_include": ["14:41"], "split": "dev"}
+{"id": "q60", "question": "What alert was added after the routing outage?", "answerable": true, "source": "engineering/postmortem-2026-09-routing-outage.html", "heading": "Action items", "must_include": ["500 milliseconds"], "split": "test"}
+{"id": "u01", "question": "What is the company's stock price?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u02", "question": "Who is the CEO of Helio Freight?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u03", "question": "How many employees does Helio Freight have?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u04", "question": "What is the dental insurance coverage?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u05", "question": "Which programming language is the route optimiser written in?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u06", "question": "What is the office address in Berlin?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u07", "question": "How much does the Standard plan cost per month?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u08", "question": "What is the bonus structure for sales staff?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u09", "question": "How many days of paid time off do interns get?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u10", "question": "How much paid leave do employees get for a wedding?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u11", "question": "Can I sell unused vacation days back to the company?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u12", "question": "What is the monthly budget for a mobile phone contract?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u13", "question": "What is the mileage rate for using my own car?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u14", "question": "How much can I spend on a team dinner without clients?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u15", "question": "What is the daily laundry allowance on long trips?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u16", "question": "Which airline should I book for business trips?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u17", "question": "What is the credit limit on the corporate card?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u18", "question": "Which phone number do on-call pages come from?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u19", "question": "What is the acknowledgement window for SEV4?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u20", "question": "Who is the current engineering manager on duty?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u21", "question": "Which database engine does the routing service use?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u22", "question": "How many customers were affected by the route optimiser outage?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u23", "question": "How much revenue was lost during the September outage?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u24", "question": "Who made the configuration change that caused the outage?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u25", "question": "How often do passwords have to be changed?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u26", "question": "Which antivirus software runs on company laptops?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u27", "question": "Which vendor carried out the last penetration test?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u28", "question": "What is the maximum request body size of the Tracking API?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u29", "question": "Which regions is the Tracking API hosted in?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u30", "question": "How much does it cost to extend data retention to 7 years?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u31", "question": "What percentage is the service credit when uptime is missed?", "answerable": false, "kind": "near_miss", "split": "dev"}
+{"id": "u32", "question": "Is there a Python SDK for the Tracking API?", "answerable": false, "kind": "near_miss", "split": "test"}
+{"id": "u33", "question": "What is the capital of Australia?", "answerable": false, "kind": "off_topic", "split": "dev"}
+{"id": "u34", "question": "How do I bake sourdough bread?", "answerable": false, "kind": "off_topic", "split": "test"}
+{"id": "u35", "question": "Who won the 1998 football world cup?", "answerable": false, "kind": "off_topic", "split": "dev"}
+{"id": "u36", "question": "What is the boiling point of ethanol?", "answerable": false, "kind": "off_topic", "split": "test"}
+{"id": "u37", "question": "Can you recommend a good science fiction novel?", "answerable": false, "kind": "off_topic", "split": "dev"}
+{"id": "u38", "question": "How do I change a flat bicycle tyre?", "answerable": false, "kind": "off_topic", "split": "test"}
+{"id": "u39", "question": "What is the exchange rate between the dollar and the yen?", "answerable": false, "kind": "off_topic", "split": "dev"}
+{"id": "u40", "question": "When was the Eiffel Tower built?", "answerable": false, "kind": "off_topic", "split": "test"}

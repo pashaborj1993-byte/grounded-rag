@@ -53,27 +53,43 @@ def _title_from_source(source: str) -> str:
     return Path(source).stem.replace("-", " ").replace("_", " ").strip().title()
 
 
+def _lines(text: str) -> list[str]:
+    """Lines as an editor counts them (str.splitlines also breaks on form feeds etc.)."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _section(body: list[tuple[str, int]], heading_path: list[str]) -> Section | None:
+    """Build a section from (line, source line number) pairs, without the blank edges."""
+    while body and not body[0][0].strip():
+        body = body[1:]
+    while body and not body[-1][0].strip():
+        body = body[:-1]
+    if not body:
+        return None
+    text = "\n".join(line for line, _ in body)
+    return Section(heading_path=heading_path, text=text, lines=[n for _, n in body])
+
+
 def parse_markdown(text: str, source: str) -> Document:
     sections: list[Section] = []
     stack: list[tuple[int, str]] = []  # (level, heading)
-    buf: list[str] = []
+    buf: list[tuple[str, int]] = []
     title: str | None = None
     in_fence = False
 
     def flush() -> None:
-        body = "\n".join(buf).strip()
-        if body:
-            sections.append(Section(heading_path=[h for _, h in stack], text=body))
+        if sec := _section(buf, [h for _, h in stack]):
+            sections.append(sec)
         buf.clear()
 
-    for line in text.splitlines():
+    for n, line in enumerate(_lines(text), start=1):
         if _MD_FENCE.match(line):
             in_fence = not in_fence
-            buf.append(line)
+            buf.append((line, n))
             continue
         m = None if in_fence else _MD_HEADING.match(line)
         if not m:
-            buf.append(line)
+            buf.append((line, n))
             continue
         flush()
         level, heading = len(m.group(1)), m.group(2).strip()
@@ -95,12 +111,12 @@ def parse_markdown(text: str, source: str) -> Document:
 
 
 def parse_text(text: str, source: str) -> Document:
-    body = text.strip()
+    sec = _section([(line, n) for n, line in enumerate(_lines(text), start=1)], [])
     return Document(
         doc_id=make_doc_id(source),
         source=source,
         title=_title_from_source(source),
-        sections=[Section(text=body)] if body else [],
+        sections=[sec] if sec else [],
     )
 
 
@@ -113,12 +129,11 @@ def parse_html(html: str, source: str) -> Document:
     root = soup.body or soup
     sections: list[Section] = []
     stack: list[tuple[int, str]] = []
-    buf: list[str] = []
+    buf: list[tuple[str, int]] = []
 
     def flush() -> None:
-        body = "\n\n".join(b for b in buf if b).strip()
-        if body:
-            sections.append(Section(heading_path=[h for _, h in stack], text=body))
+        if sec := _section(buf, [h for _, h in stack]):
+            sections.append(sec)
         buf.clear()
 
     blocks = root.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "pre", "td"])
@@ -136,8 +151,14 @@ def parse_html(html: str, source: str) -> Document:
                 stack.pop()
             stack.append((level, heading))
         else:
-            text = el.get_text(" ", strip=True)
-            buf.append(f"- {text}" if el.name == "li" else text)
+            # html.parser knows the line each tag starts on; count on from there.
+            raw = _lines(el.get_text(" "))
+            block = [(" ".join(s.split()), (el.sourceline or 1) + i) for i, s in enumerate(raw)]
+            block = [(s, n) for s, n in block if s]
+            if block and el.name == "li":
+                block[0] = (f"- {block[0][0]}", block[0][1])
+            if block:
+                buf.extend([*block, ("", 0)])  # a blank line between blocks
     flush()
 
     return Document(

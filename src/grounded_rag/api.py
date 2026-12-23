@@ -7,13 +7,15 @@ CPU-bound work (parsing, embedding) lives in plain ``def`` endpoints, which Fast
 in its threadpool, so it never blocks the event loop.
 """
 
+import hmac
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -32,7 +34,7 @@ from grounded_rag.models import Chunk, IngestResult
 from grounded_rag.retrieval.bm25 import BM25Encoder
 from grounded_rag.retrieval.hybrid import HybridRetriever
 from grounded_rag.retrieval.rerank import build_reranker
-from grounded_rag.store.qdrant_store import ChunkStore
+from grounded_rag.store import build_store
 
 
 class SearchRequest(BaseModel):
@@ -70,6 +72,11 @@ class CitationOut(BaseModel):
     page: int | None
     chunk_id: str
     quote: str
+    char_start: int = Field(description="The quote is chunk_text[char_start:char_end]")
+    char_end: int
+    line_start: int | None = Field(None, description="Line in the original file (not for PDF)")
+    line_end: int | None = None
+    chunk_text: str
 
 
 class ClaimOut(BaseModel):
@@ -113,6 +120,11 @@ def to_response(r: AnswerResult) -> AskResponse:
                 page=c.chunk.page,
                 chunk_id=c.chunk.chunk_id,
                 quote=c.quote,
+                char_start=c.start,
+                char_end=c.end,
+                line_start=c.lines[0] if c.lines else None,
+                line_end=c.lines[1] if c.lines else None,
+                chunk_text=c.chunk.text,
             )
             for c in v.citations
         ],
@@ -139,7 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         embedder = build_embedder(settings)
-        store = ChunkStore.from_settings(settings, embedder.dim)
+        store = build_store(settings, embedder.dim)
         chunker = ChunkerConfig(
             max_tokens=settings.chunk_max_tokens,
             overlap_tokens=settings.chunk_overlap_tokens,
@@ -150,7 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.store = store
         app.state.chunker = chunker
         bm25 = BM25Encoder(avg_doc_len=settings.bm25_avg_doc_len)
-        app.state.ingestor = Ingestor(store, embedder, chunker, bm25)
+        app.state.ingestor = Ingestor(store, embedder, chunker, bm25, settings.redact_pii)
         app.state.retriever = HybridRetriever(
             store,
             embedder,
@@ -186,7 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         yield
         await http.aclose()
-        store.client.close()
+        store.close()
 
     app = FastAPI(title="grounded-rag", version=__version__, lifespan=lifespan)
 
@@ -199,6 +211,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status_code=503,
             headers={"Retry-After": str(exc.retry_after_s)},
         )
+
+    def require_key(authorization: Annotated[str | None, Header()] = None) -> None:
+        """Compared in constant time, so response times do not leak the key."""
+        if settings.api_key and not hmac.compare_digest(
+            (authorization or "").encode(), f"Bearer {settings.api_key}".encode()
+        ):
+            raise HTTPException(
+                401, "missing or wrong API key", headers={"WWW-Authenticate": "Bearer"}
+            )
+
+    protected = [Depends(require_key)]
 
     def state(request: Request):
         return request.app.state
@@ -214,6 +237,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(413, f"{name!r} is larger than {max_mb} MB")
         return data
 
+    @app.get("/", include_in_schema=False)
+    def demo_page() -> FileResponse:
+        return FileResponse(Path(__file__).parent / "static" / "index.html")
+
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok", "version": __version__}
@@ -224,7 +251,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503, "vector store unavailable")
         return {"status": "ready"}
 
-    @app.post("/documents", response_model=list[IngestResult], status_code=201)
+    @app.post(
+        "/documents", dependencies=protected, response_model=list[IngestResult], status_code=201
+    )
     async def upload_documents(st: State, files: Annotated[list[UploadFile], File()]):
         results = []
         for f in files:
@@ -238,18 +267,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             results.append(await run_in_threadpool(st.ingestor.ingest, doc))
         return results
 
-    @app.get("/documents")
+    @app.get("/documents", dependencies=protected)
     def list_documents(st: State) -> list[dict]:
         return st.store.list_documents()
 
-    @app.delete("/documents/{doc_id}")
+    @app.delete("/documents/{doc_id}", dependencies=protected)
     def delete_document(doc_id: str, st: State) -> dict:
         n = st.store.delete_doc(doc_id)
         if not n:
             raise HTTPException(404, "document not found")
         return {"doc_id": doc_id, "deleted_chunks": n}
 
-    @app.post("/chunks/preview", response_model=list[Chunk])
+    @app.post("/chunks/preview", dependencies=protected, response_model=list[Chunk])
     async def preview_chunks(st: State, file: Annotated[UploadFile, File()]):
         """Show how a file would be chunked, without storing anything."""
         data = await _read_upload(file, st.settings.max_upload_mb)
@@ -271,7 +300,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return Response(body, media_type="text/plain; version=0.0.4")
 
-    @app.post("/search", response_model=SearchResponse)
+    @app.post("/search", dependencies=protected, response_model=SearchResponse)
     async def search(req: SearchRequest, st: State, response: Response):
         """Hybrid retrieval. ``mode`` and ``rerank`` exist to compare the stages."""
         res = await st.gate.run(
@@ -300,7 +329,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timings_ms=res.timings_ms,
         )
 
-    @app.post("/ask", response_model=AskResponse)
+    @app.post("/ask", dependencies=protected, response_model=AskResponse)
     async def ask(req: AskRequest, st: State):
         """Answer a question from the indexed documents, with verified citations."""
         try:
@@ -308,7 +337,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except LLMError as e:
             raise HTTPException(502, str(e)) from e
 
-    @app.post("/ask/stream")
+    @app.post("/ask/stream", dependencies=protected)
     async def ask_stream(req: AskRequest, st: State):
         """Server-sent events: `sources`, then `token`s (unverified), then `final`
         (the verified answer, same shape as /ask)."""

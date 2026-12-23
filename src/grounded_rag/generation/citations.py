@@ -8,9 +8,13 @@ A RAG answer can go wrong in three ways that matter to a reader:
 
 The heuristic verifier catches all three without another model call:
 - every number in the claim must appear in the cited passage(s) (after normalising
-  "1,500" -> "1500"), which catches the most damaging hallucinations;
+  "1,500" -> "1500" and "three" -> "3"), which catches the most damaging hallucinations;
+- a number must keep its unit: "30 hours" is not supported by "30 minutes";
+- a claim that says the same as a source sentence must not flip its "not";
 - enough of the claim's content words must appear in the cited passage(s)
   (stemmed token recall >= threshold).
+It cannot catch everything (two facts swapped inside one passage, for example);
+``eval/claims.jsonl`` measures what it catches and what it misses.
 The optional LLM verifier asks the model to judge each claim against its passages.
 """
 
@@ -47,6 +51,9 @@ class Citation:
     n: int
     chunk: Chunk
     quote: str
+    start: int  # the quote is chunk.text[start:end], with wrapped lines joined
+    end: int
+    lines: tuple[int, int] | None  # first and last line in the original file
 
 
 @dataclass
@@ -80,34 +87,132 @@ def parse_claims(answer: str) -> list[Claim]:
     return claims
 
 
-def _norm_numbers(text: str) -> set[str]:
-    out = set()
-    for n in _NUMBER.findall(text):
-        n = n.replace(",", "")
-        out.add(n[:-2] if n.endswith(".0") else n)
+_SMALL = dict(
+    zip(
+        "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen".split(),
+        range(2, 20),
+        strict=True,
+    )
+)
+_TENS = dict(
+    zip(
+        "twenty thirty forty fifty sixty seventy eighty ninety".split(),
+        range(20, 100, 10),
+        strict=True,
+    )
+)
+# "one" is left out on purpose: it is a pronoun more often than a quantity.
+_NUMBER_WORD = re.compile(
+    rf"\b(?:({'|'.join(_TENS)})(?:[- ](one|two|three|four|five|six|seven|eight|nine))?"
+    rf"|({'|'.join(_SMALL)}))\b",
+    re.I,
+)
+
+
+def normalise_numbers(text: str) -> str:
+    """ "twenty-five days, 1,500 EUR" -> "25 days, 1500 EUR"."""
+
+    def digits(m: re.Match) -> str:
+        tens, unit, small = (g.lower() if g else None for g in m.groups())
+        if small:
+            return str(_SMALL[small])
+        return str(_TENS[tens] + ({"one": 1} | _SMALL).get(unit, 0))
+
+    return re.sub(r"(?<=\d),(?=\d{3})", "", _NUMBER_WORD.sub(digits, text))
+
+
+_UNITS = {
+    "ms": "millisecond",
+    "%": "percent",
+    "€": "eur",
+    "euro": "eur",
+    "$": "usd",
+    "dollar": "usd",
+}
+_KNOWN_UNITS = {"millisecond", "second", "minute", "hour", "day", "week", "month", "year"} | set(
+    _UNITS.values()
+)
+_QUANTITY = re.compile(r"(\d+(?:[.,]\d+)*)[\s-]*([a-z%€$]+)(?:\s+([a-z]+))?(?:\s+([a-z]+))?", re.I)
+
+
+def _numbers(text: str) -> dict[str, set[str]]:
+    """Numbers in ``text`` -> the units they are written with ("three working days" -> day)."""
+    text = normalise_numbers(text)
+    out: dict[str, set[str]] = {_canonical(n): set() for n in _NUMBER.findall(text)}
+    for number, *words in _QUANTITY.findall(text):
+        for w in words:
+            w = w.lower()
+            unit = _UNITS.get(w) or _UNITS.get(w.rstrip("s")) or w.rstrip("s")
+            if unit in _KNOWN_UNITS:
+                out[_canonical(number)].add(unit)
+                break
+            if w in {"per", "and", "or", "to", "in", "of", "from", "every", "a"}:
+                break
     return out
 
 
-def best_quote(claim: str, passage: str) -> str:
+def _canonical(n: str) -> str:
+    n = n.replace(",", "")
+    return n[:-2] if n.endswith(".0") else n
+
+
+_NEGATION = re.compile(r"\b(?:not|never|no|cannot)\b|n't\b", re.I)
+_EXCEPTION = re.compile(r"\b(?:except|unless|only|but|without|until)\b", re.I)
+
+
+def _flips_negation(claim: str, passages: list[str]) -> bool:
+    """True if a source sentence says nearly the same thing with the opposite polarity.
+    Sentences with an exception clause are skipped: "not reimbursed, except at dinners"
+    does support "reimbursed at dinners"."""
     q = set(tokenize(claim))
-    flat = _SOFT_NEWLINE.sub(" ", passage)
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", flat) if s.strip()]
-    if not sentences:
-        return passage[:200]
-    return max(sentences, key=lambda s: len(q & set(tokenize(s))))
+    negative = bool(_NEGATION.search(claim.replace("’", "'")))
+    for p in passages:
+        s = p[slice(*best_span(claim, p))]
+        terms = set(tokenize(s))
+        same = len(q & terms) / max(1, len(q | terms))
+        if same >= 0.8 and not _EXCEPTION.search(s + " " + claim):
+            return bool(_NEGATION.search(s.replace("’", "'"))) != negative
+    return False
+
+
+def best_span(claim: str, passage: str) -> tuple[int, int]:
+    """Where in ``passage`` the sentence that best matches ``claim`` starts and ends."""
+    q = set(tokenize(claim))
+    flat = _SOFT_NEWLINE.sub(" ", passage)  # one character for one: offsets stay valid
+    best, best_score, start = (0, len(passage)), -1, 0
+    bounds = [m.span() for m in re.finditer(r"(?<=[.!?])\s+|\n+", flat)]
+    for sep_start, sep_end in [*bounds, (len(flat), len(flat))]:
+        sentence = flat[start:sep_start]
+        if sentence.strip() and (score := len(q & set(tokenize(sentence)))) > best_score:
+            lead = len(sentence) - len(sentence.lstrip())
+            best, best_score = (start + lead, start + len(sentence.rstrip())), score
+        start = sep_end
+    return best
+
+
+def cite(n: int, claim: str, chunk: Chunk) -> Citation:
+    start, end = best_span(claim, chunk.text)
+    quote = " ".join(chunk.text[start:end].split())
+    return Citation(n, chunk, quote, start, end, chunk.source_lines(start, end))
 
 
 def heuristic_support(claim: str, passages: list[str], threshold: float) -> tuple[bool, float, str]:
     joined = "\n".join(passages)
-    missing = _norm_numbers(claim) - _norm_numbers(joined)
-    if missing:
+    said, known = _numbers(claim), _numbers(joined)
+    if missing := said.keys() - known.keys():
         return False, 0.0, f"numbers not in source: {', '.join(sorted(missing))}"
+    for n, units in said.items():
+        if units and known[n] and not units <= known[n]:
+            return False, 0.0, f"source gives {n} in {', '.join(sorted(known[n]))}"
     terms = set(tokenize(claim))
     if not terms:
         return True, 1.0, "no content words"
     recall = len(terms & set(tokenize(joined))) / len(terms)
     if recall < threshold:
         return False, recall, f"only {recall:.0%} of the claim's terms are in the source"
+    if _flips_negation(claim, passages):
+        return False, recall, "source says the opposite"
     return True, recall, "terms and numbers found in source"
 
 
@@ -143,7 +248,7 @@ class CitationVerifier:
                 continue
             for n in c.citations:
                 if n not in used:
-                    used[n] = Citation(n, sources[n - 1], best_quote(c.text, sources[n - 1].text))
+                    used[n] = cite(n, c.text, sources[n - 1])
         return Verification(claims=claims, citations=[used[n] for n in sorted(used)])
 
     async def _llm_judge(self, claims: list[Claim], sources: list[Chunk]) -> None:

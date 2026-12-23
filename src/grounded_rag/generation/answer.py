@@ -58,13 +58,19 @@ class Answerer:
 
     async def _retrieve(self, question: str, sources: list[str] | None):
         run = self.gate.run if self.gate else run_in_threadpool
-        res = await run(self.retriever.retrieve, question, self.context_chunks, sources=sources)
+        res = await run(
+            self.retriever.retrieve,
+            question,
+            self.context_chunks,
+            sources=sources,
+            score_top=True,
+        )
         chunks = [h.chunk for h in res.hits]
         top = res.hits[0].rerank_score if res.hits else None
         reason = None
         if not chunks:
             reason = "no matching passages"
-        elif (top := res.hits[0].rerank_score) is not None and top < self.min_relevance:
+        elif top is not None and top < self.min_relevance:
             reason = f"best passage relevance {top:.3f} is below {self.min_relevance}"
         return chunks, reason, res.timings_ms, top
 

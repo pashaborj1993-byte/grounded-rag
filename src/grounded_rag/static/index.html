@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>grounded-rag</title>
+<style>
+  :root { --ink:#17211b; --soft:#5b6a61; --line:#d9e0db; --paper:#fff; --bg:#f4f6f4; --mark:#ffe58a; --ok:#176b3f; --no:#8a4b08; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#e8eeea; --soft:#9dada3; --line:#33413a; --paper:#1a221d; --bg:#111713; --mark:#6b5600; --ok:#6fd09c; --no:#f0b26b; }
+  }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui, sans-serif }
+  main { max-width:820px; margin:0 auto; padding:32px 16px 80px }
+  h1 { font-size:1.35rem; margin:0 }
+  .sub { color:var(--soft); margin:4px 0 20px }
+  form { display:flex; gap:8px }
+  input, button { font:inherit; color:inherit; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:var(--paper) }
+  #q { flex:1; min-width:0 }
+  button { cursor:pointer }
+  button.go { background:var(--ink); color:var(--bg); border-color:var(--ink) }
+  :focus-visible { outline:3px solid #4a90d9; outline-offset:1px }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 28px; font-size:.875rem; color:var(--soft) }
+  .tools button, .tools input { padding:5px 10px; font-size:.875rem }
+  article { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:16px }
+  article h2 { font-size:1rem; margin:0 0 8px }
+  .answer { font-size:1.08rem; margin:0 0 10px }
+  .status { font-size:.875rem; color:var(--ok); margin:0 }
+  .status.no { color:var(--no) }
+  details { border-top:1px solid var(--line); margin-top:12px; padding-top:10px }
+  summary { cursor:pointer; font-size:.925rem }
+  summary code { color:var(--soft) }
+  .passage { white-space:pre-wrap; margin:10px 0 0; font-size:.925rem; color:var(--soft); overflow-wrap:anywhere }
+  mark { background:var(--mark); color:var(--ink) }
+</style>
+</head>
+<body>
+<main>
+  <h1>grounded-rag</h1>
+  <p class="sub">Answers from the indexed documents only. Every sentence is checked against the passage it cites.</p>
+  <form id="ask">
+    <input id="q" aria-label="Question" placeholder="Ask about the documents" maxlength="2000" required>
+    <button class="go">Ask</button>
+  </form>
+  <div class="tools">
+    <span id="docs">Loading documents…</span>
+    <label><input id="file" type="file" multiple accept=".md,.markdown,.txt,.html,.htm,.pdf" hidden><button type="button" id="upload">Add files</button></label>
+    <input id="key" type="password" placeholder="API key (if set)" aria-label="API key" autocomplete="off">
+  </div>
+  <section id="log" aria-live="polite"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// textContent only: document text and model output are untrusted.
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || "", textContent: text ?? ""});
+
+async function api(path, options = {}) {
+  const headers = {...options.headers};
+  if ($("key").value) headers.Authorization = "Bearer " + $("key").value;
+  const r = await fetch(path, {...options, headers});
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : "HTTP " + r.status);
+  return body;
+}
+
+async function refresh() {
+  try {
+    const docs = await api("documents");
+    $("docs").textContent = docs.length ? `${docs.length} documents indexed` : "No documents yet";
+  } catch (e) { $("docs").textContent = e.message; }
+}
+
+function where(c) {
+  if (c.page) return `${c.source}, page ${c.page}`;
+  if (!c.line_start) return c.source;
+  return c.source + (c.line_start === c.line_end ? `, line ${c.line_start}` : `, lines ${c.line_start} to ${c.line_end}`);
+}
+
+function show(card, r) {
+  card.append(el("p", "answer", r.answer));
+  const dropped = r.claims.filter(c => !c.supported).length;
+  card.append(r.abstained
+    ? el("p", "status no", "Refused: " + r.abstain_reason)
+    : el("p", "status", `${r.claims.length - dropped} of ${r.claims.length} sentences supported by their source` + (dropped ? `, ${dropped} removed` : "")));
+  r.citations.forEach((c, i) => {
+    const d = el("details");
+    d.open = i === 0;
+    const s = el("summary", "", `[${c.n}] ${[...c.heading_path].join(" > ") || c.source} `);
+    s.append(el("code", "", where(c)));
+    const p = el("p", "passage");
+    // Offsets count Unicode characters, JavaScript strings count UTF-16 units.
+    const chars = Array.from(c.chunk_text);
+    p.append(chars.slice(0, c.char_start).join(""), el("mark", "", chars.slice(c.char_start, c.char_end).join("")), chars.slice(c.char_end).join(""));
+    d.append(s, p);
+    card.append(d);
+  });
+}
+
+$("ask").addEventListener("submit", async e => {
+  e.preventDefault();
+  const question = $("q").value.trim();
+  if (!question) return;
+  const card = el("article");
+  card.append(el("h2", "", question));
+  $("log").prepend(card);
+  $("q").value = "";
+  try {
+    show(card, await api("ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({question})}));
+  } catch (err) { card.append(el("p", "status no", "Could not answer: " + err.message)); }
+});
+$("upload").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const form = new FormData();
+  for (const f of $("file").files) form.append("files", f);
+  $("docs").textContent = "Indexing…";
+  try { await api("documents", {method: "POST", body: form}); await refresh(); }
+  catch (e) { $("docs").textContent = e.message; }
+  $("file").value = "";
+});
+$("key").addEventListener("change", refresh);
+refresh();
+</script>
+</body>
+</html>

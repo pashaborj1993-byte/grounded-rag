@@ -45,55 +45,77 @@ class ChunkerConfig:
             raise ValueError("overlap_tokens must be >= 0 and < max_tokens")
 
 
-def _split_long(text: str, max_tokens: int) -> list[str]:
+Span = tuple[int, int]  # character range [start, end) in the section text
+
+
+def _spans(sep: re.Pattern, text: str, span: Span) -> list[Span]:
+    """``sep.split`` on part of ``text``, as trimmed ranges instead of copies. Ranges keep
+    the link to the original text, which is what lets a citation name its source lines."""
+    out: list[Span] = []
+    start = span[0]
+    bounds = [m.span() for m in sep.finditer(text, *span)] + [(span[1], span[1])]
+    for sep_start, sep_end in bounds:
+        piece = text[start:sep_start]
+        if piece.strip():
+            lead = len(piece) - len(piece.lstrip())
+            out.append((start + lead, start + len(piece.rstrip())))
+        start = sep_end
+    return out
+
+
+def _split_long(text: str, span: Span, max_tokens: int) -> list[Span]:
     """Split one oversized paragraph into sentence-or-word pieces that each fit."""
-    pieces: list[str] = []
-    for sentence in _SENTENCE_SPLIT.split(text):
-        sentence = sentence.strip()
-        if not sentence:
+    pieces: list[Span] = []
+    for sent in _spans(_SENTENCE_SPLIT, text, span):
+        if count_tokens(text[slice(*sent)]) <= max_tokens:
+            pieces.append(sent)
             continue
-        if count_tokens(sentence) <= max_tokens:
-            pieces.append(sentence)
-            continue
-        words = sentence.split()
-        cur: list[str] = []
-        for w in words:
-            if cur and count_tokens(" ".join([*cur, w])) > max_tokens:
-                pieces.append(" ".join(cur))
-                cur = []
-            cur.append(w)
+        cur: Span | None = None
+        used = 0
+        for m in re.compile(r"\S+").finditer(text, *sent):
+            n = count_tokens(m.group())
+            if cur and used + n > max_tokens:
+                pieces.append(cur)
+                cur = None
+            cur, used = ((cur[0], m.end()), used + n) if cur else (m.span(), n)
         if cur:
-            pieces.append(" ".join(cur))
+            pieces.append(cur)
     return pieces
 
 
-def _units(text: str, max_tokens: int) -> list[str]:
+def _units(text: str, max_tokens: int) -> list[Span]:
     """Paragraphs, with oversized ones broken into sentences."""
-    units: list[str] = []
-    for para in _PARAGRAPH_SPLIT.split(text):
-        para = para.strip()
-        if not para:
-            continue
-        if count_tokens(para) <= max_tokens:
+    units: list[Span] = []
+    for para in _spans(_PARAGRAPH_SPLIT, text, (0, len(text))):
+        if count_tokens(text[slice(*para)]) <= max_tokens:
             units.append(para)
         else:
-            units.extend(_split_long(para, max_tokens))
+            units.extend(_split_long(text, para, max_tokens))
     return units
 
 
-def _overlap_tail(text: str, overlap_tokens: int) -> str:
-    """Last whole sentences of ``text`` that fit in ``overlap_tokens``."""
+def _overlap_tail(text: str, span: Span, overlap_tokens: int) -> Span | None:
+    """Last whole sentences of ``text[span]`` that fit in ``overlap_tokens``."""
     if overlap_tokens <= 0:
-        return ""
-    tail: list[str] = []
+        return None
+    start = None
     total = 0
-    for sentence in reversed(_SENTENCE_SPLIT.split(text)):
-        n = count_tokens(sentence)
-        if total + n > overlap_tokens:
+    for sent in reversed(_spans(_SENTENCE_SPLIT, text, span)):
+        total += count_tokens(text[slice(*sent)])
+        if total > overlap_tokens:
             break
-        tail.insert(0, sentence.strip())
-        total += n
-    return " ".join(tail)
+        start = sent[0]
+    return None if start is None else (start, span[1])
+
+
+def _join_lines(sections: list[Section]) -> list[int]:
+    """Line numbers for section texts joined by a blank line."""
+    if not all(s.lines for s in sections):
+        return []
+    out: list[int] = []
+    for s in sections:
+        out += [0, *s.lines] if out else s.lines
+    return out
 
 
 def _merge_tiny_sections(sections: list[Section], min_tokens: int) -> list[Section]:
@@ -101,12 +123,14 @@ def _merge_tiny_sections(sections: list[Section], min_tokens: int) -> list[Secti
     carry: Section | None = None
     for sec in sections:
         if carry is not None:
+            headed = _with_heading(carry)
             sec = Section(
                 heading_path=sec.heading_path
                 if len(sec.heading_path) >= len(carry.heading_path)
                 else carry.heading_path,
-                text=_with_heading(carry) + "\n\n" + sec.text,
+                text=headed.text + "\n\n" + sec.text,
                 page=carry.page if carry.page is not None else sec.page,
+                lines=_join_lines([headed, sec]),
             )
             carry = None
         if count_tokens(sec.text) < min_tokens:
@@ -115,20 +139,29 @@ def _merge_tiny_sections(sections: list[Section], min_tokens: int) -> list[Secti
         merged.append(sec)
     if carry is not None:
         if merged:
-            last = merged[-1]
+            last, headed = merged[-1], _with_heading(carry)
             merged[-1] = Section(
                 heading_path=last.heading_path,
-                text=last.text + "\n\n" + _with_heading(carry),
+                text=last.text + "\n\n" + headed.text,
                 page=last.page,
+                lines=_join_lines([last, headed]),
             )
         else:
             merged.append(carry)
     return merged
 
 
-def _with_heading(sec: Section) -> str:
-    """When a tiny section is folded into a neighbour, keep its heading inline."""
-    return f"{sec.heading_path[-1]}: {sec.text}" if sec.heading_path else sec.text
+def _with_heading(sec: Section) -> Section:
+    """When a tiny section is folded into a neighbour, keep its heading, as a paragraph of
+    its own so that a quote from the section does not start with it."""
+    if not sec.heading_path:
+        return sec
+    return sec.model_copy(
+        update={
+            "text": f"{sec.heading_path[-1]}:\n\n{sec.text}",
+            "lines": [0, 0, *sec.lines] if sec.lines else [],
+        }
+    )
 
 
 def chunk_document(doc: Document, cfg: ChunkerConfig | None = None) -> list[Chunk]:
@@ -138,14 +171,18 @@ def chunk_document(doc: Document, cfg: ChunkerConfig | None = None) -> list[Chun
 
     for sec in _merge_tiny_sections(doc.sections, cfg.min_tokens):
         units = _units(sec.text, cfg.max_tokens)
-        cur: list[str] = []
+        cur: list[Span] = []
         cur_tokens = 0
 
-        def emit(parts: list[str], sec: Section = sec) -> None:
+        def emit(parts: list[Span], sec: Section = sec) -> None:
             nonlocal position
-            text = "\n\n".join(parts).strip()
-            if not text:
+            if not parts:
                 return
+            text = "\n\n".join(sec.text[a:b] for a, b in parts)
+            lines: list[int] = []
+            for a, b in parts if sec.lines else []:
+                first, last = sec.text.count("\n", 0, a), sec.text.count("\n", 0, b)
+                lines += [0] * bool(lines) + sec.lines[first : last + 1]
             digest = hashlib.sha1(f"{doc.doc_id}:{position}:{text}".encode()).hexdigest()
             chunks.append(
                 Chunk(
@@ -158,16 +195,18 @@ def chunk_document(doc: Document, cfg: ChunkerConfig | None = None) -> list[Chun
                     page=sec.page,
                     position=position,
                     token_count=count_tokens(text),
+                    lines=lines,
                 )
             )
             position += 1
 
         for unit in units:
-            n = count_tokens(unit)
+            n = count_tokens(sec.text[slice(*unit)])
             if cur and cur_tokens + n > cfg.max_tokens:
                 emit(cur)
-                tail = _overlap_tail(cur[-1], cfg.overlap_tokens)
-                cur, cur_tokens = ([tail], count_tokens(tail)) if tail else ([], 0)
+                tail = _overlap_tail(sec.text, cur[-1], cfg.overlap_tokens)
+                cur = [tail] if tail else []
+                cur_tokens = count_tokens(sec.text[slice(*tail)]) if tail else 0
                 # Drop the overlap if it would push the next unit over the limit.
                 if cur and cur_tokens + n > cfg.max_tokens:
                     cur, cur_tokens = [], 0

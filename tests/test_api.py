@@ -1,3 +1,6 @@
+from fastapi.testclient import TestClient
+
+from grounded_rag.api import create_app
 from tests.conftest import SAMPLE_DOCS, make_pdf
 
 
@@ -84,7 +87,11 @@ def test_ask_returns_verified_citations(client):
     assert not body["abstained"] and body["grounded"]
     assert "250 EUR" in body["answer"]
     assert body["citations"][0]["source"] == "expense-policy.md"
-    assert "250 EUR" in body["citations"][0]["quote"]
+    c = body["citations"][0]
+    assert "250 EUR" in c["quote"]
+    assert " ".join(c["chunk_text"][c["char_start"] : c["char_end"]].split()) == c["quote"]
+    original = (SAMPLE_DOCS / "finance" / "expense-policy.md").read_text().split("\n")
+    assert " ".join(original[c["line_start"] - 1 : c["line_end"]]).startswith(c["quote"][:40])
     assert {"retrieval", "generation", "verify", "total"} <= set(body["timings_ms"])
 
 
@@ -111,3 +118,37 @@ def test_ask_stream_events(client):
     import json
 
     assert "20 weeks" in json.loads(final)["answer"]
+
+
+def test_api_key_protects_data_but_not_health(settings):
+    locked = settings.model_copy(update={"api_key": "s3cret"})
+    with TestClient(create_app(locked)) as c:
+        assert c.get("/healthz").status_code == 200
+        assert c.get("/").status_code == 200
+        for method, path in [
+            ("GET", "/documents"),
+            ("DELETE", "/documents/x"),
+            ("POST", "/documents"),
+            ("POST", "/chunks/preview"),
+            ("POST", "/search"),
+            ("POST", "/ask"),
+            ("POST", "/ask/stream"),
+        ]:
+            assert c.request(method, path).status_code == 401, path
+        assert c.get("/documents", headers={"Authorization": "Bearer nope"}).status_code == 401
+        assert c.get("/documents", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+def test_redaction_happens_before_anything_is_stored(settings):
+    with TestClient(create_app(settings.model_copy(update={"redact_pii": True}))) as c:
+        body = b"# Contact\n\nThe contact for refunds is anna@firma.example, office Zurich."
+        c.post("/documents", files=[("files", ("c.md", body))])
+        hit = c.post("/search", json={"query": "contact for refunds"}).json()["hits"][0]
+        assert "[EMAIL]" in hit["chunk"]["text"] and "anna@" not in str(hit)
+
+
+def test_ask_scores_relevance_even_when_the_reranker_is_skipped(client):
+    _ingest_all(client)
+    q = "X-Helio-Signature HMAC-SHA256 webhook signing secret"
+    assert client.post("/search", json={"query": q}).json()["hits"][0]["rerank_score"] is None
+    assert client.post("/ask", json={"question": q}).json()["top_relevance"] is not None

@@ -12,7 +12,8 @@ from grounded_rag.embeddings import build_embedder
 from grounded_rag.ingest.chunker import ChunkerConfig
 from grounded_rag.ingest.loaders import SUPPORTED_SUFFIXES, load_path
 from grounded_rag.ingest.pipeline import Ingestor
-from grounded_rag.store.qdrant_store import ChunkStore
+from grounded_rag.retrieval.bm25 import BM25Encoder
+from grounded_rag.store import build_store
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,13 +23,15 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     embedder = build_embedder(settings)
-    store = ChunkStore.from_settings(settings, embedder.dim)
+    store = build_store(settings, embedder.dim)
     ingestor = Ingestor(
         store,
         embedder,
         ChunkerConfig(
             settings.chunk_max_tokens, settings.chunk_overlap_tokens, settings.chunk_min_tokens
         ),
+        BM25Encoder(avg_doc_len=settings.bm25_avg_doc_len),
+        settings.redact_pii,
     )
 
     files = sorted(p for p in args.folder.rglob("*") if p.suffix.lower() in SUPPORTED_SUFFIXES)

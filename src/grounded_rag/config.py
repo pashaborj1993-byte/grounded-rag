@@ -11,7 +11,11 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="RAG_", env_file=".env", extra="ignore")
 
-    # Vector store
+    # Vector store (see store/__init__.py)
+    store: Literal["qdrant", "chroma", "pinecone"] = "qdrant"
+    chroma_path: str = ".chroma"
+    pinecone_api_key: str | None = None
+    pinecone_index_host: str | None = None
     qdrant_url: str | None = "http://localhost:6333"
     qdrant_grpc: bool = True
     qdrant_path: str | None = None  # set to ":memory:" for tests / local experiments
@@ -73,6 +77,10 @@ class Settings(BaseSettings):
 
     # Ingestion
     max_upload_mb: int = 20
+    redact_pii: bool = False  # e-mails, phone numbers, IBANs, card numbers (see pii.py)
+
+    # Access: when set, every data endpoint needs "Authorization: Bearer <key>".
+    api_key: str | None = None
 
 
 @lru_cache
