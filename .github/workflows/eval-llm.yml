@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - src/grounded_rag/generation/prompt.py
+      - src/grounded_rag/generation/citations.py
       - eval/*.jsonl
       - .github/workflows/eval-llm.yml
 

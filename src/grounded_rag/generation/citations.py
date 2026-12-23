@@ -15,6 +15,10 @@ The heuristic verifier catches all three without another model call:
   (stemmed token recall >= threshold).
 It cannot catch everything (two facts swapped inside one passage, for example);
 ``eval/claims.jsonl`` measures what it catches and what it misses.
+Small models often write a correct sentence and forget the marker, or cite the passage next
+to the right one. Before a sentence is dropped, the checker looks for a retrieved passage
+that supports it by the same rules and a stricter term overlap, and cites that one.
+
 The optional LLM verifier asks the model to judge each claim against its passages.
 """
 
@@ -44,6 +48,7 @@ class Claim:
     supported: bool = False
     score: float = 0.0
     reason: str = ""
+    repaired: bool = False  # the model's citation was missing or wrong; the checker set it
 
 
 @dataclass
@@ -216,6 +221,32 @@ def heuristic_support(claim: str, passages: list[str], threshold: float) -> tupl
     return True, recall, "terms and numbers found in source"
 
 
+# A repaired citation was not the model's own claim about its source, so it has to match
+# more closely than a citation the model gave.
+REPAIR_THRESHOLD = 0.75
+
+
+def find_support(claim: str, passages: list[str]) -> int | None:
+    """Index of the passage that best supports ``claim``, or None."""
+    best, best_score = None, 0.0
+    for i, p in enumerate(passages):
+        ok, score, _ = heuristic_support(claim, [p], REPAIR_THRESHOLD)
+        if ok and tokenize(claim) and score > best_score:
+            best, best_score = i, score
+    return best
+
+
+def _repair(c: Claim, sources: list[Chunk]) -> bool:
+    i = find_support(c.text, [s.text for s in sources])
+    if i is None:
+        return False
+    c.citations, c.repaired = [i + 1], True
+    body = c.text.rstrip()
+    end = body[-1] if body[-1] in ".!?" else ""
+    c.raw = f"{body[: len(body) - len(end)]} [{i + 1}]{end}"
+    return True
+
+
 class CitationVerifier:
     def __init__(self, threshold: float = 0.5, llm: LLM | None = None) -> None:
         self.threshold = threshold
@@ -234,13 +265,20 @@ class CitationVerifier:
                 c.reason = f"cites unknown source {bad}"
             else:
                 pending.append(c)
+                continue
+            if _repair(c, sources):
+                pending.append(c)
 
         if self.llm is not None and pending:
             await self._llm_judge(pending, sources)
         else:
             for c in pending:
-                passages = [sources[n - 1].text for n in c.citations]
-                c.supported, c.score, c.reason = heuristic_support(c.text, passages, self.threshold)
+                self._check(c, sources)
+                if not c.supported and not c.repaired and _repair(c, sources):
+                    self._check(c, sources)
+        for c in claims:
+            if c.supported and c.repaired:
+                c.reason = "citation was missing or wrong, matched to this source"
 
         used: dict[int, Citation] = {}
         for c in claims:
@@ -250,6 +288,10 @@ class CitationVerifier:
                 if n not in used:
                     used[n] = cite(n, c.text, sources[n - 1])
         return Verification(claims=claims, citations=[used[n] for n in sorted(used)])
+
+    def _check(self, c: Claim, sources: list[Chunk]) -> None:
+        passages = [sources[n - 1].text for n in c.citations]
+        c.supported, c.score, c.reason = heuristic_support(c.text, passages, self.threshold)
 
     async def _llm_judge(self, claims: list[Claim], sources: list[Chunk]) -> None:
         items = [
@@ -272,14 +314,12 @@ class CitationVerifier:
         except Exception:  # judge failed: fall back to the heuristic, never to "supported"
             verdicts = {}
         for i, c in enumerate(claims):
-            passages = [sources[n - 1].text for n in c.citations]
-            h_ok, h_score, h_reason = heuristic_support(c.text, passages, self.threshold)
             if i in verdicts:
                 c.supported = bool(verdicts[i].get("supported"))
                 c.score = 1.0 if c.supported else 0.0
                 c.reason = f"llm judge: {verdicts[i].get('reason', '')}".strip()
             else:
-                c.supported, c.score, c.reason = h_ok, h_score, h_reason
+                self._check(c, sources)
 
 
 def render_verified(v: Verification) -> str:

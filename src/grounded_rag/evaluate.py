@@ -31,6 +31,7 @@ from grounded_rag.generation.answer import Answerer
 from grounded_rag.generation.citations import (
     Citation,
     CitationVerifier,
+    find_support,
     heuristic_support,
     normalise_numbers,
 )
@@ -180,6 +181,11 @@ def eval_claims(settings: Settings, claims_path: Path, docs: Path) -> dict:
         settings.chunk_max_tokens, settings.chunk_overlap_tokens, settings.chunk_min_tokens
     )
     chunks: dict[str, list] = {}
+    corpus = [
+        c.text
+        for p in sorted(x for x in docs.rglob("*") if x.suffix.lower() in SUPPORTED_SUFFIXES)
+        for c in chunk_document(load_path(p, docs), cfg)
+    ]
     out: dict[str, dict] = {}
     for line in claims_path.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
@@ -189,12 +195,15 @@ def eval_claims(settings: Settings, claims_path: Path, docs: Path) -> dict:
         target = Question("", "", True, source=source, heading=row["heading"])
         passages = [c.text for c in chunks[source] if _is_relevant(c, target)]
         accepted = heuristic_support(row["claim"], passages, settings.support_threshold)[0]
-        k = out.setdefault(kind, {"claims": 0, "right": 0, "wrong": []})
+        k = out.setdefault(kind, {"claims": 0, "right": 0, "right_uncited": 0, "wrong": []})
         k["claims"] += 1
         if accepted == (kind == "supported"):
             k["right"] += 1
         else:
             k["wrong"].append(row["id"])
+        # The same claim without a citation, against every passage of every document.
+        found = find_support(row["claim"], corpus) is not None
+        k["right_uncited"] += found == (kind == "supported")
     return out
 
 
@@ -268,7 +277,8 @@ async def eval_answers(
                 and not r.abstained
                 and contains_all(r.answer, q.must_include or []),
                 "cites_expected_source": any(c.chunk.source == q.source for c in cited),
-                "supported_claims": sum(c.supported for c in claims),
+                "supported_claims": sum(c.supported and not c.repaired for c in claims),
+                "repaired_claims": sum(c.supported and c.repaired for c in claims),
                 "claims": len(claims),
                 "dropped_claims": sum(not c.supported for c in claims),
                 "latency_ms": r.timings_ms.get("total", 0.0),
@@ -277,9 +287,7 @@ async def eval_answers(
         )
     ans = [x for x in rows if x["answerable"]]
     unans = [x for x in rows if not x["answerable"]]
-    answered = [x for x in rows if not x["abstained"]]
-    kept = sum(x["supported_claims"] for x in answered)
-    total = sum(x["claims"] for x in answered)
+    total = max(1, sum(x["claims"] for x in rows))
     lat = [x["latency_ms"] for x in rows]
     rel_a = [x["top_relevance"] for x in ans if x["top_relevance"] is not None]
     rel_u = [x["top_relevance"] for x in unans if x["top_relevance"] is not None]
@@ -290,8 +298,11 @@ async def eval_answers(
         "relevance_unanswerable_max": round(max(rel_u), 4) if rel_u else None,
         # The answer contains every expected fact (e.g. "250 EUR").
         "correct": round(sum(x["correct"] for x in ans) / len(ans), 3),
-        # Of the claims the model made, the share its citations actually support.
-        "raw_faithfulness": round(kept / total, 3) if total else 1.0,
+        # Of all sentences the model wrote: its own citation supports it, the checker
+        # found the right passage instead, or it was removed.
+        "raw_faithfulness": round(sum(x["supported_claims"] for x in rows) / total, 3),
+        "repaired": round(sum(x["repaired_claims"] for x in rows) / total, 3),
+        "removed": round(sum(x["dropped_claims"] for x in rows) / total, 3),
         # Answered questions that cite the right document.
         "citation_accuracy": round(
             sum(x["cites_expected_source"] for x in ans if not x["abstained"])
@@ -355,7 +366,9 @@ def to_markdown(report: dict) -> str:
         "| Metric | Score |",
         "|---|---|",
         f"| Correct (contains the expected facts) | {a['correct']:.2f} |",
-        f"| Claims supported by their citations, before filtering | {a['raw_faithfulness']:.2f} |",
+        f"| Sentences the model cited correctly | {a['raw_faithfulness']:.2f} |",
+        f"| Sentences whose missing or wrong citation was repaired | {a['repaired']:.2f} |",
+        f"| Sentences removed as unsupported | {a['removed']:.2f} |",
         f"| Cites the right document | {a['citation_accuracy']:.2f} |",
         f"| Quote found at the cited lines of the original file ({a['spans']} citations) "
         f"| {a['span_accuracy']:.2f} |",
@@ -378,10 +391,13 @@ def to_markdown(report: dict) -> str:
         "",
         "**Citation checker** (claims with a known verdict)",
         "",
-        "| Claim | Judged correctly |",
-        "|---|---|",
+        "| Claim | Judged correctly | Same, citation missing |",
+        "|---|---|---|",
     ]
-    lines += [f"| {k} | {v['right']} / {v['claims']} |" for k, v in report["claims"].items()]
+    lines += [
+        f"| {k} | {v['right']} / {v['claims']} | {v['right_uncited']} / {v['claims']} |"
+        for k, v in report["claims"].items()
+    ]
     return "\n".join(lines)
 
 
@@ -393,6 +409,14 @@ def flatten(report: dict) -> dict[str, float]:
             if isinstance(v, int | float) and not isinstance(v, bool):
                 flat[f"retrieval.{name}.{k}"] = v
     return flat
+
+
+def _cpu_model() -> str:
+    try:
+        info = Path("/proc/cpuinfo").read_text()
+        return re.search(r"model name\s*:\s*(.+)", info).group(1)
+    except (OSError, AttributeError):
+        return platform.processor() or "unknown CPU"
 
 
 async def run(
@@ -411,8 +435,8 @@ async def run(
         "config": config,
         "min_relevance": settings.min_relevance,
         "date": time.strftime("%Y-%m-%d", time.gmtime()),
-        "machine": f"{platform.system()} {platform.machine()}, {os.cpu_count()} CPUs, "
-        f"Python {platform.python_version()}",
+        "machine": f"{_cpu_model()}, {platform.system()} {platform.machine()}, "
+        f"{os.cpu_count()} CPUs, Python {platform.python_version()}",
         "questions": len(questions),
         "answerable": sum(q.answerable for q in questions),
         "chunks": n_chunks,

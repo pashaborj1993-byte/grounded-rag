@@ -85,6 +85,7 @@ class ClaimOut(BaseModel):
     supported: bool
     score: float
     reason: str
+    repaired: bool = Field(description="The model's citation was missing or wrong and was replaced")
 
 
 class AskResponse(BaseModel):
@@ -135,6 +136,7 @@ def to_response(r: AnswerResult) -> AskResponse:
                 supported=c.supported,
                 score=round(c.score, 3),
                 reason=c.reason,
+                repaired=c.repaired,
             )
             for c in v.claims
         ],
