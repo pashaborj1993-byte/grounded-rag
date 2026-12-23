@@ -4,6 +4,8 @@
 
 x-api-env: &api-env
   RAG_QDRANT_URL: http://qdrant:6333
+  RAG_API_KEY: ${RAG_API_KEY:-}
+  RAG_REDACT_PII: ${RAG_REDACT_PII:-false}
   RAG_LLM_PROVIDER: ${RAG_LLM_PROVIDER:-extractive}
   RAG_RERANKER: ${RAG_RERANKER:-cross-encoder}
   RAG_LLM_MODEL: ${RAG_LLM_MODEL:-}

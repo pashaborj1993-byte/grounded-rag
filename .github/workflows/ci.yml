@@ -43,6 +43,8 @@ jobs:
         run: |
           grounded-rag-eval --out eval-results
           cat eval-results/report.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log, which outlives the artifact; eval/results/ is copied from here.
+          cat eval-results/report.json eval-results/answers.jsonl
       - uses: actions/upload-artifact@v4
         with:
           name: eval-results
@@ -88,13 +90,13 @@ jobs:
       - name: Load test at 10, 50 and 100 concurrent users (adaptive reranking)
         run: |
           loadtest/run.sh http://localhost:8000 60 10 50 100
-          { echo "### Load test: adaptive reranking (default)"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Load test: adaptive reranking (default)"; cat loadtest/results/summary.md; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Load test without reranking (throughput profile)
         run: |
           mv loadtest/results loadtest/results-rerank
           RAG_RERANKER=none docker compose up -d --wait api
           loadtest/run.sh http://localhost:8000 60 10 50 100
-          { echo "### Load test: no reranking"; cat loadtest/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Load test: no reranking"; cat loadtest/results/summary.md; } | tee -a "$GITHUB_STEP_SUMMARY"
           mv loadtest/results loadtest/results-norerank
       - uses: actions/upload-artifact@v4
         if: always()
